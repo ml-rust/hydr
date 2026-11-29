@@ -1,7 +1,7 @@
 //! Completion phase of one accepted-interval trial: transport update through the receipt.
 
 use super::super::coupling::ExchangeSource;
-use super::super::engine::Accepted;
+use super::super::engine::{Accepted, GroundwaterPending};
 use super::super::receipts::{DeviceStepReceipt, StepReceipt};
 use super::super::tensor::land_sources::checked_volume;
 use super::super::{Solver, StepDiagnostics};
@@ -96,23 +96,115 @@ where
             }
             None => (transported, None),
         };
-        let (next_baseflow_storage, baseflow_inflow_tensor, baseflow_inflow_volume) =
-            if let Some(bf) = &self.baseflow {
-                let current_storage = self
+        let (
+            next_baseflow_storage,
+            next_root_zone_storage,
+            next_gw_pending,
+            baseflow_inflow_tensor,
+            baseflow_inflow_volume,
+            root_zone_et_volume,
+        ) = if let Some(aq) = &self.groundwater {
+            let current_storage = self
+                .accepted
+                .baseflow_storage
+                .as_deref()
+                .unwrap_or_else(|| aq.initial_storage_m());
+            let current_rz = self
+                .accepted
+                .root_zone_storage
+                .as_deref()
+                .or_else(|| aq.initial_root_zone_m());
+            let infil = sources.infiltration.try_to_vec::<f64>()?;
+            let pet_remaining_m: Vec<f64> = if aq.initial_root_zone_m().is_some() {
+                let surf_evap = sources.evaporation.try_to_vec::<f64>()?;
+                let interval = &self.definition.forcing.intervals()[index];
+                interval
+                    .potential_evaporation
+                    .iter()
+                    .zip(&surf_evap)
+                    .map(|(&pet_rate, &evap_m)| (pet_rate * dt - evap_m).max(0.0))
+                    .collect()
+            } else {
+                vec![0.0; infil.len()]
+            };
+            let interval_s = aq.step_interval_s();
+            let (elapsed, acc_infil, acc_pet) = if interval_s > 0.0 {
+                let mut acc = self
                     .accepted
-                    .baseflow_storage
-                    .as_deref()
-                    .unwrap_or_else(|| bf.initial_storage_m());
-                let infil = sources.infiltration.try_to_vec::<f64>()?;
-                let (next_storage, exfil_m) = bf.step(current_storage, &infil, dt);
-                let exfil_tensor =
-                    Tensor::<R>::from_slice(&exfil_m, &[exfil_m.len()], client.device())?;
+                    .gw_pending
+                    .clone()
+                    .unwrap_or_else(|| GroundwaterPending {
+                        elapsed_s: 0.0,
+                        infiltration_m: vec![0.0; infil.len()],
+                        pet_remaining_m: vec![0.0; infil.len()],
+                    });
+                acc.elapsed_s += dt;
+                for i in 0..infil.len() {
+                    acc.infiltration_m[i] += infil[i];
+                    acc.pet_remaining_m[i] += pet_remaining_m[i];
+                }
+                (acc.elapsed_s, acc.infiltration_m, acc.pet_remaining_m)
+            } else {
+                (dt, infil, pet_remaining_m)
+            };
+            // Flush groundwater when tightly coupled, when multirate interval is reached, or at forcing end.
+            let forcing_end = self.definition.forcing.intervals()[index].end;
+            let flush = interval_s <= 0.0 || elapsed >= interval_s || end >= forcing_end;
+            if flush {
+                let surf_h = exchanged.h.try_to_vec::<f64>()?;
+                let gw_step = aq.step_coupled(
+                    current_storage,
+                    current_rz,
+                    &acc_infil,
+                    &acc_pet,
+                    &surf_h,
+                    elapsed,
+                );
+                let exfil_tensor = Tensor::<R>::from_slice(
+                    &gw_step.exfiltrated_m,
+                    &[gw_step.exfiltrated_m.len()],
+                    client.device(),
+                )?;
                 let bf_vol = checked_volume(client, &exfil_tensor, area)?;
                 exchanged.h = client.add(&exchanged.h, &exfil_tensor)?;
-                (Some(next_storage), Some(exfil_tensor), bf_vol)
+                (
+                    Some(gw_step.next_storage_m),
+                    gw_step.next_root_zone_m,
+                    None,
+                    Some(exfil_tensor),
+                    bf_vol,
+                    gw_step.root_zone_et_volume_m3,
+                )
             } else {
-                (None, None, 0.0)
-            };
+                (
+                    Some(current_storage.to_vec()),
+                    current_rz.map(ToOwned::to_owned),
+                    Some(GroundwaterPending {
+                        elapsed_s: elapsed,
+                        infiltration_m: acc_infil,
+                        pet_remaining_m: acc_pet,
+                    }),
+                    None,
+                    0.0,
+                    0.0,
+                )
+            }
+        } else if let Some(bf) = &self.baseflow {
+            let current_storage = self
+                .accepted
+                .baseflow_storage
+                .as_deref()
+                .unwrap_or_else(|| bf.initial_storage_m());
+            let infil = sources.infiltration.try_to_vec::<f64>()?;
+            let (next_storage, exfil_m) = bf.step(current_storage, &infil, dt);
+            let exfil_tensor =
+                Tensor::<R>::from_slice(&exfil_m, &[exfil_m.len()], client.device())?;
+            let bf_vol = checked_volume(client, &exfil_tensor, area)?;
+            exchanged.h = client.add(&exchanged.h, &exfil_tensor)?;
+            (Some(next_storage), None, None, Some(exfil_tensor), bf_vol, 0.0)
+        } else {
+            (None, None, None, None, 0.0, 0.0)
+        };
         let next_h = &exchanged.h;
         let local = client.sub(next_h, &original.h)?;
         let local = client.sub(&local, rain)?;
@@ -252,6 +344,7 @@ where
             exchange_out_volume,
             exchange_representation_error,
             baseflow_inflow_volume,
+            root_zone_et_volume,
             residual,
             normalized_residual: residual / scale,
             max_local_residual,
@@ -311,6 +404,8 @@ where
             last: Some(receipt),
             flow: next,
             baseflow_storage: next_baseflow_storage,
+            root_zone_storage: next_root_zone_storage,
+            gw_pending: next_gw_pending,
         })))
     }
 }

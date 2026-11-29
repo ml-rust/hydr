@@ -2,6 +2,7 @@ use super::baseflow::{BaseflowConfig, SubsurfaceBaseflow};
 use super::coastal::CoastalForcing;
 use super::definition::Definition;
 use super::forcing_history::ForcingPrefix;
+use super::groundwater::{GroundwaterConfig, UnconfinedAquifer};
 use super::subgrid::SubgridTerrain;
 use super::tensor::land::TensorLand;
 use super::tensor::land_sources::checked_volume;
@@ -22,6 +23,13 @@ use solvr::optimize::roots::{BatchedBisectionAlgorithms, BatchedNewtonAlgorithms
 use std::sync::Arc;
 
 #[derive(Clone)]
+pub(super) struct GroundwaterPending {
+    pub elapsed_s: f64,
+    pub infiltration_m: Vec<f64>,
+    pub pet_remaining_m: Vec<f64>,
+}
+
+#[derive(Clone)]
 pub(super) struct Accepted<R: Runtime<DType = DType>> {
     pub time: f64,
     pub land: TensorLand<R>,
@@ -30,6 +38,8 @@ pub(super) struct Accepted<R: Runtime<DType = DType>> {
     pub last: Option<super::receipts::StepReceipt<R>>,
     pub flow: TensorState<R>,
     pub baseflow_storage: Option<Vec<f64>>,
+    pub root_zone_storage: Option<Vec<f64>>,
+    pub gw_pending: Option<GroundwaterPending>,
 }
 
 /// Runtime-selected shallow-water engine with atomic accepted steps.
@@ -40,6 +50,7 @@ pub struct Solver<R: Runtime<DType = DType>> {
     pub(super) coastal: CoastalForcing,
     pub(super) subgrid: Option<Arc<SubgridTerrain>>,
     pub(super) baseflow: Option<Arc<SubsurfaceBaseflow>>,
+    pub(super) groundwater: Option<Arc<UnconfinedAquifer>>,
 }
 
 /// A clone shares the immutable definition, domain and accepted tensors.
@@ -52,6 +63,7 @@ impl<R: Runtime<DType = DType>> Clone for Solver<R> {
             coastal: self.coastal,
             subgrid: self.subgrid.clone(),
             baseflow: self.baseflow.clone(),
+            groundwater: self.groundwater.clone(),
         }
     }
 }
@@ -177,11 +189,14 @@ where
                 last: None,
                 flow: flow_state,
                 baseflow_storage: None,
+                root_zone_storage: None,
+                gw_pending: None,
             },
             context: Arc::new(context),
             coastal: CoastalForcing::default(),
             subgrid: None,
             baseflow: None,
+            groundwater: None,
         })
     }
 
@@ -217,6 +232,12 @@ where
     /// # Errors
     /// Rejects invalid baseflow parameters, mismatched mask/storage lengths, or nonfinite/negative storage.
     pub fn with_baseflow(mut self, config: BaseflowConfig) -> Result<Self, EngineError> {
+        if self.groundwater.is_some() {
+            return Err(EngineError::rejected(
+                "baseflow",
+                "groundwater aquifer already attached: attach either baseflow or groundwater",
+            ));
+        }
         let bf = SubsurfaceBaseflow::new(self.domain(), config)?;
         if self.accepted.baseflow_storage.is_none() {
             self.accepted.baseflow_storage = Some(bf.initial_storage_m().to_vec());
@@ -233,6 +254,68 @@ where
     /// Returns the accepted per-cell subsurface baseflow storage in metres, if baseflow is attached.
     pub fn baseflow_storage(&self) -> Option<&[f64]> {
         self.accepted.baseflow_storage.as_deref()
+    }
+
+    /// Attaches an opt-in 2D unconfined Darcy groundwater aquifer with head-dependent surface exchange.
+    ///
+    /// # Errors
+    /// Rejects invalid aquifer parameters, mismatched lengths, or if conceptual baseflow is already attached.
+    pub fn with_groundwater(mut self, config: GroundwaterConfig) -> Result<Self, EngineError> {
+        if self.baseflow.is_some() {
+            return Err(EngineError::rejected(
+                "groundwater",
+                "baseflow reservoir already attached: attach either groundwater or baseflow",
+            ));
+        }
+        if config.allow_losing_seepage {
+            return Err(EngineError::rejected(
+                "groundwater",
+                "allow_losing_seepage is not yet coupled into surface withdrawal accounting; set false on Solver",
+            ));
+        }
+        let aq = UnconfinedAquifer::new(self.domain(), config)?;
+        if self.accepted.baseflow_storage.is_none() {
+            self.accepted.baseflow_storage = Some(aq.initial_storage_m().to_vec());
+        }
+        if self.accepted.root_zone_storage.is_none() {
+            self.accepted.root_zone_storage = aq.initial_root_zone_m().map(ToOwned::to_owned);
+        }
+        self.groundwater = Some(Arc::new(aq));
+        Ok(self)
+    }
+
+    /// Returns the attached unconfined Darcy groundwater aquifer, if any.
+    pub fn groundwater(&self) -> Option<&UnconfinedAquifer> {
+        self.groundwater.as_deref()
+    }
+
+    /// Returns accepted per-cell equivalent groundwater storage in metres, if attached.
+    pub fn groundwater_storage(&self) -> Option<&[f64]> {
+        self.groundwater
+            .as_ref()
+            .and(self.accepted.baseflow_storage.as_deref())
+    }
+
+    /// Returns accepted per-cell root-zone moisture storage in metres, if configured.
+    pub fn root_zone_storage(&self) -> Option<&[f64]> {
+        self.groundwater
+            .as_ref()
+            .and(self.accepted.root_zone_storage.as_deref())
+    }
+
+    /// Returns accumulated per-cell infiltration (`m`) awaiting the next multirate groundwater step, if any.
+    pub fn pending_groundwater_infiltration(&self) -> Option<&[f64]> {
+        self.accepted
+            .gw_pending
+            .as_ref()
+            .map(|p| p.infiltration_m.as_slice())
+    }
+
+    /// Computes accepted per-cell groundwater hydraulic head `H_g = z_bottom + S_g / S_y` in metres.
+    pub fn groundwater_head(&self) -> Option<Vec<f64>> {
+        let aq = self.groundwater.as_ref()?;
+        let storage = self.accepted.baseflow_storage.as_deref()?;
+        Some(aq.head_field(storage))
     }
 
     /// Computes per-cell water-surface elevation (`m`) using exact subgrid stage inversion when attached.

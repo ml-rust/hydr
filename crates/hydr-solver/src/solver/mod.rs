@@ -14,6 +14,7 @@ mod engine;
 mod f32_profile;
 mod forcing_history;
 mod geometry;
+mod groundwater;
 mod output;
 mod receipts;
 mod restore;
@@ -44,6 +45,7 @@ pub use f32_profile::{
     SurfaceSolverF32SnapshotData, surface_solver_f32_capabilities,
 };
 pub use forcing_history::ForcingPrefix;
+pub use groundwater::{GroundwaterConfig, GroundwaterStep, RootZoneConfig, UnconfinedAquifer};
 pub use geometry::{
     SurfaceBedEpoch, SurfaceBedSchedule, SurfaceBedUpdate, active_bed_at,
     active_surface_bed_epochs, bed_digest_bits, check_surface_bed_schedules,

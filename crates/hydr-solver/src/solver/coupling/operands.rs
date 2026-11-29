@@ -131,6 +131,7 @@ impl<R: Runtime<DType = DType>> Solver<R> {
             coastal: self.coastal,
             subgrid: self.subgrid.clone(),
             baseflow: self.baseflow.clone(),
+            groundwater: self.groundwater.clone(),
         }
     }
 

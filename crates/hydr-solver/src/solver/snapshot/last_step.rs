@@ -84,6 +84,7 @@ where
             step.baseflow_inflow_volume,
         ];
         nonnegative(&volumes, "last volumes")?;
+        nonnegative(&[step.root_zone_et_volume], "last root zone et")?;
         nonnegative(
             &[step.max_local_residual, step.exchange_representation_error],
             "local residual",
@@ -152,6 +153,11 @@ where
                 "baseflow in",
                 step.baseflow_inflow_volume,
                 data.ledger.baseflow_in_m3,
+            ),
+            (
+                "root zone et",
+                step.root_zone_et_volume,
+                data.ledger.root_zone_et_m3,
             ),
         ] {
             require(

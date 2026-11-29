@@ -310,6 +310,7 @@ where
                 coastal: self.coastal,
                 subgrid: self.subgrid.clone(),
                 baseflow: self.baseflow.clone(),
+                groundwater: self.groundwater.clone(),
             }))),
             Completion::Retry(reason) => Ok(CouplingCompletion::Retry(reason)),
         }

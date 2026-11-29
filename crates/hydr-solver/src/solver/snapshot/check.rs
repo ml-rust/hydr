@@ -141,6 +141,7 @@ where
                     && ledger.boundary_out == 0.0
                     && !ledger.has_exchange()
                     && ledger.baseflow_in_m3 == 0.0
+                    && ledger.root_zone_et_m3 == 0.0
                     && ledger.momentum_removed == [0.0; 2]
                     && ledger.residual == 0.0,
                 "initial ledger",
@@ -169,6 +170,28 @@ where
                 }
             }
         }
+        if let Some(rz_storage) = &data.root_zone_storage_m {
+            let count = data.setup.domain.grid().cell_count();
+            require(
+                rz_storage.len() == count,
+                "root zone storage length",
+                format!("len={}, cells={count}", rz_storage.len()),
+            )?;
+            nonnegative(rz_storage, "root zone storage")?;
+            for (cell, (&value, &is_active)) in rz_storage
+                .iter()
+                .zip(data.setup.domain.active())
+                .enumerate()
+            {
+                if !is_active {
+                    require(
+                        value == 0.0,
+                        "inactive root zone storage",
+                        format!("cell={cell}: inactive cells require zero root zone storage"),
+                    )?;
+                }
+            }
+        }
         let accepted = Accepted {
             time: data.accepted.time,
             land,
@@ -183,7 +206,18 @@ where
             baseflow_storage: data
                 .baseflow_storage_m
                 .clone()
+                .or_else(|| {
+                    self.groundwater
+                        .as_ref()
+                        .map(|aq| aq.initial_storage_m().to_vec())
+                })
                 .or_else(|| self.baseflow.as_ref().map(|bf| bf.initial_storage_m().to_vec())),
+            root_zone_storage: data.root_zone_storage_m.clone().or_else(|| {
+                self.groundwater
+                    .as_ref()
+                    .and_then(|aq| aq.initial_root_zone_m().map(ToOwned::to_owned))
+            }),
+            gw_pending: None,
         };
         if allow_bed_epochs && self.definition.domain.bed() != data.setup.domain.bed() {
             let updated = self.coupling_with_bed(data.setup.domain.bed().to_vec())?;
@@ -210,6 +244,7 @@ where
             ledger.baseflow_in_m3,
         ];
         nonnegative(&volumes, "ledger volumes")?;
+        nonnegative(&[ledger.root_zone_et_m3], "ledger root zone et")?;
         nonnegative(
             &[ledger.water_adjustment_abs_bound],
             "ledger adjustment charge",

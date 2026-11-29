@@ -27,6 +27,8 @@ pub struct WaterLedger {
     pub exchange_out_m3: f64,
     /// Integrated subsurface baseflow exfiltration returned to the surface, in m³.
     pub baseflow_in_m3: f64,
+    /// Integrated root-zone evapotranspiration removed from unsaturated soil storage, in m³.
+    pub root_zone_et_m3: f64,
     /// Signed reported numerical water adjustments.
     pub water_adjustment: f64,
     /// Conservative cumulative absolute adjustment budget consumption.
@@ -51,6 +53,7 @@ impl WaterLedger {
             exchange_in_m3: 0.0,
             exchange_out_m3: 0.0,
             baseflow_in_m3: 0.0,
+            root_zone_et_m3: 0.0,
             water_adjustment: 0.0,
             water_adjustment_abs_bound: 0.0,
             momentum_removed: [0.0; 2],
@@ -76,6 +79,7 @@ impl WaterLedger {
         result.exchange_in_m3 += step.exchange_in_volume;
         result.exchange_out_m3 += step.exchange_out_volume;
         result.baseflow_in_m3 += step.baseflow_inflow_volume;
+        result.root_zone_et_m3 += step.root_zone_et_volume;
         for axis in 0..2 {
             result.momentum_removed[axis] += step.momentum_removed[axis];
         }
@@ -84,6 +88,7 @@ impl WaterLedger {
             result.exchange_in_m3,
             result.exchange_out_m3,
             result.baseflow_in_m3,
+            result.root_zone_et_m3,
             result.rain,
             result.withdrawal,
             result.infiltration,
@@ -209,6 +214,8 @@ pub struct StepDiagnostics {
     pub exchange_representation_error: f64,
     /// Subsurface baseflow exfiltration added after transport in m³. Without baseflow records `+0.0`.
     pub baseflow_inflow_volume: f64,
+    /// Unsaturated root-zone evapotranspiration removed over the interval in m³.
+    pub root_zone_et_volume: f64,
     /// Signed water residual in m³.
     pub residual: f64,
     /// Residual divided by max(storage, external volumes, 1 m³).

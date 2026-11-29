@@ -40,6 +40,8 @@ pub struct SnapshotData {
     pub last_step: Option<StepDiagnostics>,
     /// Optional per-cell subsurface baseflow storage in metres when baseflow is attached.
     pub baseflow_storage_m: Option<Vec<f64>>,
+    /// Optional per-cell root-zone moisture storage in metres when root-zone water balance is attached.
+    pub root_zone_storage_m: Option<Vec<f64>>,
 }
 
 /// Complete immutable in-memory continuation state for one numerical contract.
@@ -117,6 +119,7 @@ where
                 .map(|receipt| receipt.project(&self.context, &self.accepted.land))
                 .transpose()?,
             baseflow_storage_m: self.accepted.baseflow_storage.clone(),
+            root_zone_storage_m: self.accepted.root_zone_storage.clone(),
         })
     }
 
