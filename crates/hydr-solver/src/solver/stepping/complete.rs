@@ -15,6 +15,7 @@ use numr::ops::{
 use numr::runtime::{Runtime, RuntimeClient};
 use numr::tensor::Tensor;
 use solvr::optimize::roots::{BatchedBisectionAlgorithms, BatchedNewtonAlgorithms};
+use std::sync::Arc;
 
 /// Completion-phase outcome.
 pub(in crate::solver) enum Completion<R: Runtime<DType = DType>> {
@@ -108,11 +109,13 @@ where
                 .accepted
                 .baseflow_storage
                 .as_deref()
+                .map(Vec::as_slice)
                 .unwrap_or_else(|| aq.initial_storage_m());
             let current_rz = self
                 .accepted
                 .root_zone_storage
                 .as_deref()
+                .map(Vec::as_slice)
                 .or_else(|| aq.initial_root_zone_m());
             let infil = sources.infiltration.try_to_vec::<f64>()?;
             let pet_remaining_m: Vec<f64> = if aq.initial_root_zone_m().is_some() {
@@ -168,8 +171,8 @@ where
                 let bf_vol = checked_volume(client, &exfil_tensor, area)?;
                 exchanged.h = client.add(&exchanged.h, &exfil_tensor)?;
                 (
-                    Some(gw_step.next_storage_m),
-                    gw_step.next_root_zone_m,
+                    Some(Arc::new(gw_step.next_storage_m)),
+                    gw_step.next_root_zone_m.map(Arc::new),
                     None,
                     Some(exfil_tensor),
                     bf_vol,
@@ -177,8 +180,8 @@ where
                 )
             } else {
                 (
-                    Some(current_storage.to_vec()),
-                    current_rz.map(ToOwned::to_owned),
+                    self.accepted.baseflow_storage.clone(),
+                    self.accepted.root_zone_storage.clone(),
                     Some(GroundwaterPending {
                         elapsed_s: elapsed,
                         infiltration_m: acc_infil,
@@ -194,6 +197,7 @@ where
                 .accepted
                 .baseflow_storage
                 .as_deref()
+                .map(Vec::as_slice)
                 .unwrap_or_else(|| bf.initial_storage_m());
             let infil = sources.infiltration.try_to_vec::<f64>()?;
             let (next_storage, exfil_m) = bf.step(current_storage, &infil, dt);
@@ -201,7 +205,14 @@ where
                 Tensor::<R>::from_slice(&exfil_m, &[exfil_m.len()], client.device())?;
             let bf_vol = checked_volume(client, &exfil_tensor, area)?;
             exchanged.h = client.add(&exchanged.h, &exfil_tensor)?;
-            (Some(next_storage), None, None, Some(exfil_tensor), bf_vol, 0.0)
+            (
+                Some(Arc::new(next_storage)),
+                None,
+                None,
+                Some(exfil_tensor),
+                bf_vol,
+                0.0,
+            )
         } else {
             (None, None, None, None, 0.0, 0.0)
         };

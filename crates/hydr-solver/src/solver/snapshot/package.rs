@@ -118,8 +118,8 @@ where
                 .as_ref()
                 .map(|receipt| receipt.project(&self.context, &self.accepted.land))
                 .transpose()?,
-            baseflow_storage_m: self.accepted.baseflow_storage.clone(),
-            root_zone_storage_m: self.accepted.root_zone_storage.clone(),
+            baseflow_storage_m: self.accepted.baseflow_storage.as_deref().cloned(),
+            root_zone_storage_m: self.accepted.root_zone_storage.as_deref().cloned(),
         })
     }
 

@@ -37,8 +37,8 @@ pub(super) struct Accepted<R: Runtime<DType = DType>> {
     pub steps: usize,
     pub last: Option<super::receipts::StepReceipt<R>>,
     pub flow: TensorState<R>,
-    pub baseflow_storage: Option<Vec<f64>>,
-    pub root_zone_storage: Option<Vec<f64>>,
+    pub baseflow_storage: Option<Arc<Vec<f64>>>,
+    pub root_zone_storage: Option<Arc<Vec<f64>>>,
     pub gw_pending: Option<GroundwaterPending>,
 }
 
@@ -240,7 +240,7 @@ where
         }
         let bf = SubsurfaceBaseflow::new(self.domain(), config)?;
         if self.accepted.baseflow_storage.is_none() {
-            self.accepted.baseflow_storage = Some(bf.initial_storage_m().to_vec());
+            self.accepted.baseflow_storage = Some(Arc::new(bf.initial_storage_m().to_vec()));
         }
         self.baseflow = Some(Arc::new(bf));
         Ok(self)
@@ -253,7 +253,7 @@ where
 
     /// Returns the accepted per-cell subsurface baseflow storage in metres, if baseflow is attached.
     pub fn baseflow_storage(&self) -> Option<&[f64]> {
-        self.accepted.baseflow_storage.as_deref()
+        self.accepted.baseflow_storage.as_deref().map(Vec::as_slice)
     }
 
     /// Attaches an opt-in 2D unconfined Darcy groundwater aquifer with head-dependent surface exchange.
@@ -275,10 +275,12 @@ where
         }
         let aq = UnconfinedAquifer::new(self.domain(), config)?;
         if self.accepted.baseflow_storage.is_none() {
-            self.accepted.baseflow_storage = Some(aq.initial_storage_m().to_vec());
+            self.accepted.baseflow_storage = Some(Arc::new(aq.initial_storage_m().to_vec()));
         }
         if self.accepted.root_zone_storage.is_none() {
-            self.accepted.root_zone_storage = aq.initial_root_zone_m().map(ToOwned::to_owned);
+            self.accepted.root_zone_storage = aq
+                .initial_root_zone_m()
+                .map(|v| Arc::new(v.to_vec()));
         }
         self.groundwater = Some(Arc::new(aq));
         Ok(self)
@@ -293,14 +295,14 @@ where
     pub fn groundwater_storage(&self) -> Option<&[f64]> {
         self.groundwater
             .as_ref()
-            .and(self.accepted.baseflow_storage.as_deref())
+            .and(self.accepted.baseflow_storage.as_deref().map(Vec::as_slice))
     }
 
     /// Returns accepted per-cell root-zone moisture storage in metres, if configured.
     pub fn root_zone_storage(&self) -> Option<&[f64]> {
         self.groundwater
             .as_ref()
-            .and(self.accepted.root_zone_storage.as_deref())
+            .and(self.accepted.root_zone_storage.as_deref().map(Vec::as_slice))
     }
 
     /// Returns accumulated per-cell infiltration (`m`) awaiting the next multirate groundwater step, if any.

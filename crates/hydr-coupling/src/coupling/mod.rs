@@ -33,6 +33,13 @@ pub use level_pools::{
     coupled_level_pool_capabilities,
 };
 
+pub mod river_groundwater;
+#[doc(no_inline)]
+pub use river_groundwater::{
+    RiverAquiferCoupler, RiverAquiferLedger, RiverAquiferLink, RiverAquiferRegime,
+    RiverAquiferSnapshotData, RiverAquiferTransfer, link_exchange_volume_m3,
+};
+
 pub mod runoff_pools;
 #[doc(no_inline)]
 pub use runoff_pools::{

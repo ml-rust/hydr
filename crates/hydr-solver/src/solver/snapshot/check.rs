@@ -9,6 +9,7 @@ use crate::solver::tensor::land::{TensorLand, static_error};
 use crate::solver::{CONTRACT_VERSION, Solver, StepDiagnostics, WaterLedger};
 use numr::dtype::DType;
 use numr::runtime::{Runtime, RuntimeClient};
+use std::sync::Arc;
 
 impl<R: Runtime<DType = DType>> Solver<R>
 where
@@ -211,12 +212,17 @@ where
                         .as_ref()
                         .map(|aq| aq.initial_storage_m().to_vec())
                 })
-                .or_else(|| self.baseflow.as_ref().map(|bf| bf.initial_storage_m().to_vec())),
-            root_zone_storage: data.root_zone_storage_m.clone().or_else(|| {
-                self.groundwater
-                    .as_ref()
-                    .and_then(|aq| aq.initial_root_zone_m().map(ToOwned::to_owned))
-            }),
+                .or_else(|| self.baseflow.as_ref().map(|bf| bf.initial_storage_m().to_vec()))
+                .map(Arc::new),
+            root_zone_storage: data
+                .root_zone_storage_m
+                .clone()
+                .or_else(|| {
+                    self.groundwater
+                        .as_ref()
+                        .and_then(|aq| aq.initial_root_zone_m().map(ToOwned::to_owned))
+                })
+                .map(Arc::new),
             gw_pending: None,
         };
         if allow_bed_epochs && self.definition.domain.bed() != data.setup.domain.bed() {
