@@ -4,8 +4,8 @@
 //! DEM sub-cells inside each coarse grid cell so coarse-grid runs preserve fine-scale channel
 //! and depression storage capacity and accurate water-surface elevation inversion.
 
-use crate::contract::{Axis, EngineError};
 use super::tensor::FaceSupport;
+use crate::contract::{Axis, EngineError};
 use hydr_core::grid::CartesianGrid;
 
 /// Per-cell monotone subgrid storage-elevation curve built from sorted fine DEM sub-cell beds,
@@ -63,11 +63,7 @@ impl SubgridCellCurve {
     }
 
     /// Incises a sub-pixel river channel of `depth_m` below `elevations_m[0]` with plan area `channel_area_m2`.
-    pub fn with_channel(
-        mut self,
-        depth_m: f64,
-        channel_area_m2: f64,
-    ) -> Result<Self, EngineError> {
+    pub fn with_channel(mut self, depth_m: f64, channel_area_m2: f64) -> Result<Self, EngineError> {
         if !depth_m.is_finite() || depth_m <= 0.0 {
             return Err(EngineError::rejected(
                 "subgrid channel",
@@ -237,8 +233,7 @@ impl SubgridFaceCurve {
     /// Lowest sill (thalweg/culvert) elevation crossing the face (`m`).
     pub fn min_sill_m(&self) -> f64 {
         let base = self.sills_m[0];
-        self.channel_sill
-            .map_or(base, |(sill, _)| base.min(sill))
+        self.channel_sill.map_or(base, |(sill, _)| base.min(sill))
     }
 
     /// Highest barrier (bank/levee) elevation along the face (`m`).
@@ -406,10 +401,13 @@ impl SubgridTerrain {
         let cell_area = self.grid.cell_area();
         for (i, ch) in cell_channels.iter().enumerate() {
             if let Some((width_m, depth_m)) = *ch {
-                if !width_m.is_finite() || width_m <= 0.0 || !depth_m.is_finite() || depth_m <= 0.0 {
+                if !width_m.is_finite() || width_m <= 0.0 || !depth_m.is_finite() || depth_m <= 0.0
+                {
                     return Err(EngineError::rejected(
                         "subgrid channels",
-                        format!("cell {i}: width_m={width_m} and depth_m={depth_m} must be finite > 0"),
+                        format!(
+                            "cell {i}: width_m={width_m} and depth_m={depth_m} must be finite > 0"
+                        ),
                     ));
                 }
                 let ch_area = (width_m * cell_len).min(0.5 * cell_area);
@@ -586,6 +584,7 @@ impl SubgridTerrain {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::too_many_arguments)]
 mod tests {
     use super::*;
     use crate::contract::{
@@ -633,7 +632,8 @@ mod tests {
         } else {
             vec![]
         };
-        let boundaries = BoundaryConditions::with_open_faces(&domain, open_faces.clone()).expect("bc");
+        let boundaries =
+            BoundaryConditions::with_open_faces(&domain, open_faces.clone()).expect("bc");
         let boundary_forcing = open_faces
             .into_iter()
             .map(BoundaryForcing::Transmissive)
@@ -718,7 +718,7 @@ mod tests {
         // A 1-subcell-wide channel (25% width) at z=0m runs through z=5m banks (avg bed = 3.75m).
         let mut fine = vec![5.0; 16 * 4];
         for c in 0..16 {
-            fine[1 * 16 + c] = 0.0; // narrow channel along row 1
+            fine[16 + c] = 0.0; // narrow channel along row 1
         }
         let grid = CartesianGrid::new(4, 1, 100.0, 100.0).expect("grid");
         let sg = SubgridTerrain::from_fine_dem(grid, 16, 4, &fine).expect("sg");
@@ -786,7 +786,7 @@ mod tests {
         // 3x1 coarse cells, 4x4 fine subcells (12x4 fine DEM) with sloped subgrid channel.
         let mut fine = vec![5.0; 12 * 4];
         for c in 0..12 {
-            fine[1 * 12 + c] = 2.0 - 0.1 * (c as f64);
+            fine[12 + c] = 2.0 - 0.1 * (c as f64);
         }
         let grid = CartesianGrid::new(3, 1, 100.0, 100.0).expect("grid");
         let sg = SubgridTerrain::from_fine_dem(grid, 12, 4, &fine).expect("sg");
@@ -807,8 +807,9 @@ mod tests {
         let snap = part1.snapshot().data().expect("checkpoint");
         let forcing_resume = part1.definition.forcing.clone();
         let client = CpuClient::new(CpuDevice::new());
-        let mut part2 = Solver::<CpuRuntime>::resume_with_subgrid(client, &snap, forcing_resume, sg)
-            .expect("resume with subgrid");
+        let mut part2 =
+            Solver::<CpuRuntime>::resume_with_subgrid(client, &snap, forcing_resume, sg)
+                .expect("resume with subgrid");
         while part2.time() < 120.0 {
             part2.advance_to(120.0, 10_000).expect("part2 step");
         }
@@ -828,7 +829,7 @@ mod tests {
         // Row 1 is a 1-subcell-wide channel (z=0m) inside z=5m banks.
         let mut fine = vec![5.0; 8 * 4];
         for c in 0..8 {
-            fine[1 * 8 + c] = 0.0;
+            fine[8 + c] = 0.0;
         }
         let grid = CartesianGrid::new(2, 1, 100.0, 100.0).expect("grid");
         let sg = SubgridTerrain::from_fine_dem(grid, 8, 4, &fine).expect("sg");
@@ -884,10 +885,7 @@ mod tests {
         for &stage in &[7.0, 8.5, 10.0, 10.5] {
             let v = sg.curves()[0].volume_at_stage(stage);
             let inv = sg.curves()[0].stage_at_volume(v);
-            assert!(
-                (inv - stage).abs() < 1e-11,
-                "stage={stage} v={v} inv={inv}"
-            );
+            assert!((inv - stage).abs() < 1e-11, "stage={stage} v={v} inv={inv}");
         }
 
         // 2) Lake-at-rest in-bank (WSE = 8.5m, completely below the 10m DEM!).
@@ -921,7 +919,11 @@ mod tests {
             &domain,
             init_rest
                 .iter()
-                .map(|&h| CellState { h, qx: 0.0, qy: 0.0 })
+                .map(|&h| CellState {
+                    h,
+                    qx: 0.0,
+                    qy: 0.0,
+                })
                 .collect(),
         )
         .expect("flow");
@@ -958,7 +960,11 @@ mod tests {
             &domain,
             init_wave
                 .iter()
-                .map(|&h| CellState { h, qx: 0.0, qy: 0.0 })
+                .map(|&h| CellState {
+                    h,
+                    qx: 0.0,
+                    qy: 0.0,
+                })
                 .collect(),
         )
         .expect("flow_w");

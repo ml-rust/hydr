@@ -228,7 +228,9 @@ where
         if let Some(sg) = &self.subgrid {
             Ok(sg.wet_fraction_field(&h))
         } else {
-            Ok(h.into_iter().map(|v| if v > 0.0 { 1.0 } else { 0.0 }).collect())
+            Ok(h.into_iter()
+                .map(|v| if v > 0.0 { 1.0 } else { 0.0 })
+                .collect())
         }
     }
 
