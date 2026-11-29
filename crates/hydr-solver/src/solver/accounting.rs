@@ -25,6 +25,8 @@ pub struct WaterLedger {
     pub exchange_in_m3: f64,
     /// Integrated coordinator exchange water withdrawn from linked cells. Standalone runs keep `+0.0`.
     pub exchange_out_m3: f64,
+    /// Integrated subsurface baseflow exfiltration returned to the surface, in m³.
+    pub baseflow_in_m3: f64,
     /// Signed reported numerical water adjustments.
     pub water_adjustment: f64,
     /// Conservative cumulative absolute adjustment budget consumption.
@@ -48,6 +50,7 @@ impl WaterLedger {
             boundary_out: 0.0,
             exchange_in_m3: 0.0,
             exchange_out_m3: 0.0,
+            baseflow_in_m3: 0.0,
             water_adjustment: 0.0,
             water_adjustment_abs_bound: 0.0,
             momentum_removed: [0.0; 2],
@@ -72,6 +75,7 @@ impl WaterLedger {
         result.boundary_out += step.boundary_out;
         result.exchange_in_m3 += step.exchange_in_volume;
         result.exchange_out_m3 += step.exchange_out_volume;
+        result.baseflow_in_m3 += step.baseflow_inflow_volume;
         for axis in 0..2 {
             result.momentum_removed[axis] += step.momentum_removed[axis];
         }
@@ -79,6 +83,7 @@ impl WaterLedger {
         if [
             result.exchange_in_m3,
             result.exchange_out_m3,
+            result.baseflow_in_m3,
             result.rain,
             result.withdrawal,
             result.infiltration,
@@ -114,6 +119,7 @@ impl WaterLedger {
                 - self.evaporation
                 + self.water_adjustment)
             - (self.exchange_in_m3 - self.exchange_out_m3)
+            - self.baseflow_in_m3
     }
 
     /// Returns true when any coordinator exchange water entered or left the surface.
@@ -201,6 +207,8 @@ pub struct StepDiagnostics {
     ///
     /// The local residual tolerance bounds this rounding. Standalone steps record `+0.0`.
     pub exchange_representation_error: f64,
+    /// Subsurface baseflow exfiltration added after transport in m³. Without baseflow records `+0.0`.
+    pub baseflow_inflow_volume: f64,
     /// Signed water residual in m³.
     pub residual: f64,
     /// Residual divided by max(storage, external volumes, 1 m³).
@@ -240,6 +248,8 @@ pub struct SourceReceipt {
     pub exchange_inflow_depth_m: f64,
     /// Coordinator exchange withdrawal volume over cell area, removed after transport.
     pub exchange_withdrawal_depth_m: f64,
+    /// Subsurface baseflow exfiltration depth added after transport. Zero without baseflow.
+    pub baseflow_inflow_depth_m: f64,
     /// Native model and bound evidence for pervious cells only.
     pub soil: Option<SoilSourceReceipt>,
 }

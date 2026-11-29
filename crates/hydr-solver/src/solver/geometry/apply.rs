@@ -69,6 +69,7 @@ where
             context,
             coastal: self.coastal,
             subgrid: self.subgrid.clone(),
+            baseflow: self.baseflow.clone(),
         })
     }
 

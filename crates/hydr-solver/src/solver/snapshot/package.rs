@@ -38,6 +38,8 @@ pub struct SnapshotData {
     pub accepted_steps: usize,
     /// Last accepted interval, absent before the first step.
     pub last_step: Option<StepDiagnostics>,
+    /// Optional per-cell subsurface baseflow storage in metres when baseflow is attached.
+    pub baseflow_storage_m: Option<Vec<f64>>,
 }
 
 /// Complete immutable in-memory continuation state for one numerical contract.
@@ -114,6 +116,7 @@ where
                 .as_ref()
                 .map(|receipt| receipt.project(&self.context, &self.accepted.land))
                 .transpose()?,
+            baseflow_storage_m: self.accepted.baseflow_storage.clone(),
         })
     }
 

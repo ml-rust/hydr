@@ -27,6 +27,8 @@ pub(super) struct DeviceStepReceipt<R: Runtime<DType = DType>> {
     pub start_depth: Tensor<R>,
     /// Full-grid coordinator exchange depths. Standalone steps hold none.
     pub exchange: Option<ExchangeDepths<R>>,
+    /// Full-grid subsurface baseflow exfiltration depths. Absent without baseflow.
+    pub baseflow_inflow: Option<Tensor<R>>,
 }
 
 /// Full-grid exchange volumes over cell area, zero outside the linked cells.
@@ -75,9 +77,12 @@ where
             .exchange
             .as_ref()
             .map(|depths| [&depths.inflow, &depths.withdrawal]);
-        step.sources = receipt
-            .sources
-            .receipts(land, &receipt.start_depth, exchange)?;
+        step.sources = receipt.sources.receipts(
+            land,
+            &receipt.start_depth,
+            exchange,
+            receipt.baseflow_inflow.as_ref(),
+        )?;
         Ok(step)
     }
 }

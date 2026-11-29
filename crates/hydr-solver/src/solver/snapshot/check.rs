@@ -140,11 +140,34 @@ where
                     && ledger.boundary_in == 0.0
                     && ledger.boundary_out == 0.0
                     && !ledger.has_exchange()
+                    && ledger.baseflow_in_m3 == 0.0
                     && ledger.momentum_removed == [0.0; 2]
                     && ledger.residual == 0.0,
                 "initial ledger",
                 format!("ledger={ledger:?}"),
             )?;
+        }
+        if let Some(bf_storage) = &data.baseflow_storage_m {
+            let count = data.setup.domain.grid().cell_count();
+            require(
+                bf_storage.len() == count,
+                "baseflow storage length",
+                format!("len={}, cells={count}", bf_storage.len()),
+            )?;
+            nonnegative(bf_storage, "baseflow storage")?;
+            for (cell, (&value, &is_active)) in bf_storage
+                .iter()
+                .zip(data.setup.domain.active())
+                .enumerate()
+            {
+                if !is_active {
+                    require(
+                        value == 0.0,
+                        "inactive baseflow storage",
+                        format!("cell={cell}: inactive cells require zero baseflow storage"),
+                    )?;
+                }
+            }
         }
         let accepted = Accepted {
             time: data.accepted.time,
@@ -157,6 +180,10 @@ where
                 .map(Box::new)
                 .map(crate::solver::receipts::StepReceipt::Imported),
             flow,
+            baseflow_storage: data
+                .baseflow_storage_m
+                .clone()
+                .or_else(|| self.baseflow.as_ref().map(|bf| bf.initial_storage_m().to_vec())),
         };
         if allow_bed_epochs && self.definition.domain.bed() != data.setup.domain.bed() {
             let updated = self.coupling_with_bed(data.setup.domain.bed().to_vec())?;
@@ -180,6 +207,7 @@ where
             ledger.boundary_out,
             ledger.exchange_in_m3,
             ledger.exchange_out_m3,
+            ledger.baseflow_in_m3,
         ];
         nonnegative(&volumes, "ledger volumes")?;
         nonnegative(

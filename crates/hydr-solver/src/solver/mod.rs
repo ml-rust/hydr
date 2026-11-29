@@ -3,6 +3,7 @@
 mod accounting;
 mod admission;
 mod advance;
+mod baseflow;
 mod capabilities;
 mod coastal;
 mod compatibility;
@@ -32,6 +33,7 @@ pub use accounting::{
     TransmissiveDiagnostics, WaterLedger,
 };
 pub use advance::{AdvanceReport, AdvanceStatus};
+pub use baseflow::{BaseflowConfig, SubsurfaceBaseflow};
 pub use capabilities::{CONTRACT_VERSION, surface_solver_capabilities};
 pub use coastal::CoastalForcing;
 pub use engine::Solver;

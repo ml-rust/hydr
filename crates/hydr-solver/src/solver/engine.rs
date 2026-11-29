@@ -1,3 +1,4 @@
+use super::baseflow::{BaseflowConfig, SubsurfaceBaseflow};
 use super::coastal::CoastalForcing;
 use super::definition::Definition;
 use super::forcing_history::ForcingPrefix;
@@ -28,6 +29,7 @@ pub(super) struct Accepted<R: Runtime<DType = DType>> {
     pub steps: usize,
     pub last: Option<super::receipts::StepReceipt<R>>,
     pub flow: TensorState<R>,
+    pub baseflow_storage: Option<Vec<f64>>,
 }
 
 /// Runtime-selected shallow-water engine with atomic accepted steps.
@@ -37,6 +39,7 @@ pub struct Solver<R: Runtime<DType = DType>> {
     pub(super) context: Arc<TensorDomain<R>>,
     pub(super) coastal: CoastalForcing,
     pub(super) subgrid: Option<Arc<SubgridTerrain>>,
+    pub(super) baseflow: Option<Arc<SubsurfaceBaseflow>>,
 }
 
 /// A clone shares the immutable definition, domain and accepted tensors.
@@ -48,6 +51,7 @@ impl<R: Runtime<DType = DType>> Clone for Solver<R> {
             context: Arc::clone(&self.context),
             coastal: self.coastal,
             subgrid: self.subgrid.clone(),
+            baseflow: self.baseflow.clone(),
         }
     }
 }
@@ -172,10 +176,12 @@ where
                 steps: 0,
                 last: None,
                 flow: flow_state,
+                baseflow_storage: None,
             },
             context: Arc::new(context),
             coastal: CoastalForcing::default(),
             subgrid: None,
+            baseflow: None,
         })
     }
 
@@ -204,6 +210,29 @@ where
     /// Returns the attached subgrid terrain tables, if any.
     pub fn subgrid_terrain(&self) -> Option<&SubgridTerrain> {
         self.subgrid.as_deref()
+    }
+
+    /// Attaches opt-in 2D subsurface baseflow routing and valley exfiltration.
+    ///
+    /// # Errors
+    /// Rejects invalid baseflow parameters, mismatched mask/storage lengths, or nonfinite/negative storage.
+    pub fn with_baseflow(mut self, config: BaseflowConfig) -> Result<Self, EngineError> {
+        let bf = SubsurfaceBaseflow::new(self.domain(), config)?;
+        if self.accepted.baseflow_storage.is_none() {
+            self.accepted.baseflow_storage = Some(bf.initial_storage_m().to_vec());
+        }
+        self.baseflow = Some(Arc::new(bf));
+        Ok(self)
+    }
+
+    /// Returns the attached subsurface baseflow model, if any.
+    pub fn baseflow(&self) -> Option<&SubsurfaceBaseflow> {
+        self.baseflow.as_deref()
+    }
+
+    /// Returns the accepted per-cell subsurface baseflow storage in metres, if baseflow is attached.
+    pub fn baseflow_storage(&self) -> Option<&[f64]> {
+        self.accepted.baseflow_storage.as_deref()
     }
 
     /// Computes per-cell water-surface elevation (`m`) using exact subgrid stage inversion when attached.

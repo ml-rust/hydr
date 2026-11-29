@@ -81,6 +81,7 @@ where
             step.boundary_out,
             step.exchange_in_volume,
             step.exchange_out_volume,
+            step.baseflow_inflow_volume,
         ];
         nonnegative(&volumes, "last volumes")?;
         nonnegative(
@@ -120,7 +121,8 @@ where
                 + step.boundary_in
                 - step.boundary_out
                 + step.water_adjustment_volume)
-            - (step.exchange_in_volume - step.exchange_out_volume);
+            - (step.exchange_in_volume - step.exchange_out_volume)
+            - step.baseflow_inflow_volume;
         require(
             residual.is_finite()
                 && residual.abs() <= tolerance
@@ -145,6 +147,11 @@ where
                 "exchange out",
                 step.exchange_out_volume,
                 data.ledger.exchange_out_m3,
+            ),
+            (
+                "baseflow in",
+                step.baseflow_inflow_volume,
+                data.ledger.baseflow_in_m3,
             ),
         ] {
             require(

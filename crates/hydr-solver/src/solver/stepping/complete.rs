@@ -12,7 +12,8 @@ use numr::ops::{
     BinaryOps, CompareOps, ConditionalOps, CorrectlyRoundedOps, HypotOps, IndexingOps, ReduceOps,
     ScalarOps, TypeConversionOps, UnaryOps,
 };
-use numr::runtime::Runtime;
+use numr::runtime::{Runtime, RuntimeClient};
+use numr::tensor::Tensor;
 use solvr::optimize::roots::{BatchedBisectionAlgorithms, BatchedNewtonAlgorithms};
 
 /// Completion-phase outcome.
@@ -88,13 +89,30 @@ where
                 "time={time}, dt={dt}: transport creates negative depth or momentum without water"
             )));
         }
-        let (exchanged, exchange) = match exchange {
+        let (mut exchanged, exchange) = match exchange {
             Some(exchange) => {
                 let (state, outcome) = self.apply_exchange(transported, exchange)?;
                 (state, Some(outcome))
             }
             None => (transported, None),
         };
+        let (next_baseflow_storage, baseflow_inflow_tensor, baseflow_inflow_volume) =
+            if let Some(bf) = &self.baseflow {
+                let current_storage = self
+                    .accepted
+                    .baseflow_storage
+                    .as_deref()
+                    .unwrap_or_else(|| bf.initial_storage_m());
+                let infil = sources.infiltration.try_to_vec::<f64>()?;
+                let (next_storage, exfil_m) = bf.step(current_storage, &infil, dt);
+                let exfil_tensor =
+                    Tensor::<R>::from_slice(&exfil_m, &[exfil_m.len()], client.device())?;
+                let bf_vol = checked_volume(client, &exfil_tensor, area)?;
+                exchanged.h = client.add(&exchanged.h, &exfil_tensor)?;
+                (Some(next_storage), Some(exfil_tensor), bf_vol)
+            } else {
+                (None, None, 0.0)
+            };
         let next_h = &exchanged.h;
         let local = client.sub(next_h, &original.h)?;
         let local = client.sub(&local, rain)?;
@@ -103,6 +121,10 @@ where
         let local = client.add(&local, &sources.evaporation)?;
         let local = client.sub(&local, &sources.adjustment)?;
         let local = client.sub(&local, &client.mul_scalar(&flux.derivative.h, dt)?)?;
+        let local = match &baseflow_inflow_tensor {
+            Some(exfil) => client.sub(&local, exfil)?,
+            None => local,
+        };
         let local = client.mul_scalar(&local, area)?;
         // Exchange enters as volume, so the applied depth rounding counts against the local tolerance.
         let local = match &exchange {
@@ -159,7 +181,8 @@ where
                 + boundary_in
                 - boundary_out
                 + water_adjustment_volume)
-            - (exchange_in_volume - exchange_out_volume);
+            - (exchange_in_volume - exchange_out_volume)
+            - baseflow_inflow_volume;
         let scale = storage_before
             .max(storage_after)
             .max(rain_volume)
@@ -171,12 +194,14 @@ where
             .max(boundary_out)
             .max(exchange_in_volume)
             .max(exchange_out_volume)
+            .max(baseflow_inflow_volume)
             .max(1.0);
         let tolerance = config.volume_absolute + config.volume_relative * scale;
         if ![
             exchange_in_volume,
             exchange_out_volume,
             exchange_representation_error,
+            baseflow_inflow_volume,
             storage_after,
             rain_volume,
             withdrawal_volume,
@@ -226,6 +251,7 @@ where
             exchange_in_volume,
             exchange_out_volume,
             exchange_representation_error,
+            baseflow_inflow_volume,
             residual,
             normalized_residual: residual / scale,
             max_local_residual,
@@ -247,6 +273,7 @@ where
             .max(ledger.boundary_out)
             .max(ledger.exchange_in_m3)
             .max(ledger.exchange_out_m3)
+            .max(ledger.baseflow_in_m3)
             .max(1.0);
         let cumulative_tolerance =
             config.volume_absolute + config.volume_relative * cumulative_scale;
@@ -268,6 +295,7 @@ where
             sources,
             start_depth: original.h.clone(),
             exchange: exchange.map(|outcome| outcome.depths),
+            baseflow_inflow: baseflow_inflow_tensor,
         }));
         let steps = self.accepted.steps.checked_add(1).ok_or_else(|| {
             EngineError::rejected(
@@ -282,6 +310,7 @@ where
             steps,
             last: Some(receipt),
             flow: next,
+            baseflow_storage: next_baseflow_storage,
         })))
     }
 }

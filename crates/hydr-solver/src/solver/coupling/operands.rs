@@ -130,6 +130,7 @@ impl<R: Runtime<DType = DType>> Solver<R> {
             context: Arc::clone(&self.context),
             coastal: self.coastal,
             subgrid: self.subgrid.clone(),
+            baseflow: self.baseflow.clone(),
         }
     }
 

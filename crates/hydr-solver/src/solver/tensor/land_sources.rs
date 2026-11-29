@@ -184,11 +184,16 @@ where
         land: &TensorLand<R>,
         original: &Tensor<R>,
         exchange: Option<[&Tensor<R>; 2]>,
+        baseflow_inflow: Option<&Tensor<R>>,
     ) -> Result<Vec<SourceReceipt>, EngineError> {
         let original = original.try_to_vec::<f64>()?;
         let [exchange_in, exchange_out] = match exchange {
             Some([inflow, withdrawal]) => [inflow.try_to_vec::<f64>()?, withdrawal.try_to_vec()?],
             None => [vec![0.0; original.len()], vec![0.0; original.len()]],
+        };
+        let baseflow_in = match baseflow_inflow {
+            Some(tensor) => tensor.try_to_vec::<f64>()?,
+            None => vec![0.0; original.len()],
         };
         let tensors = [
             &self.rain,
@@ -204,7 +209,7 @@ where
         let native = land.receipts(self.soil.native.as_ref())?;
         if arrays
             .iter()
-            .chain([&exchange_in, &exchange_out])
+            .chain([&exchange_in, &exchange_out, &baseflow_in])
             .any(|x| x.len() != original.len())
             || native.len() != original.len()
         {
@@ -226,6 +231,7 @@ where
                 water_adjustment_depth_m: arrays[4][cell],
                 exchange_inflow_depth_m: exchange_in[cell],
                 exchange_withdrawal_depth_m: exchange_out[cell],
+                baseflow_inflow_depth_m: baseflow_in[cell],
                 soil: native[cell].clone(),
             })
             .collect())

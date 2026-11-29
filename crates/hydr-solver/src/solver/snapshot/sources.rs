@@ -60,7 +60,8 @@ where
             require(
                 receipt.ponded_depth_m == 0.0
                     && receipt.exchange_inflow_depth_m == 0.0
-                    && receipt.exchange_withdrawal_depth_m == 0.0,
+                    && receipt.exchange_withdrawal_depth_m == 0.0
+                    && receipt.baseflow_inflow_depth_m == 0.0,
                 "inactive source receipt",
                 format!("cell={cell}: inactive cells require zero represented water"),
             )?;
@@ -101,6 +102,12 @@ where
             step.withdrawal_volume,
             data.ledger.withdrawal,
             |r: &SourceReceipt| r.withdrawal_depth_m,
+        ),
+        (
+            "baseflow",
+            step.baseflow_inflow_volume,
+            data.ledger.baseflow_in_m3,
+            |r: &SourceReceipt| r.baseflow_inflow_depth_m,
         ),
     ] {
         let depth = tensor::<R>(solver.context.client.device(), &step.sources, select)?;
@@ -174,6 +181,7 @@ fn check_cell(
             receipt.water_adjustment_depth_m,
             receipt.exchange_inflow_depth_m,
             receipt.exchange_withdrawal_depth_m,
+            receipt.baseflow_inflow_depth_m,
         ],
         "source receipt depths",
     )?;
@@ -285,6 +293,7 @@ fn check_local_depths(
         step.boundary_out,
         step.exchange_in_volume,
         step.exchange_out_volume,
+        step.baseflow_inflow_volume,
         step.water_adjustment_volume.abs(),
     ]
     .into_iter()
@@ -313,7 +322,8 @@ fn check_local_depths(
     {
         let exchanged =
             (receipt.exchange_inflow_depth_m - receipt.exchange_withdrawal_depth_m) * area;
-        let residual = (accepted.h - post) * area - transfer - exchanged;
+        let baseflow = receipt.baseflow_inflow_depth_m * area;
+        let residual = (accepted.h - post) * area - transfer - exchanged - baseflow;
         require(
             residual.is_finite() && residual.abs() <= tolerance,
             "source local water balance",
