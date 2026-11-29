@@ -6,7 +6,7 @@ use crate::coupling::links::LinkError;
 use crate::coupling::links::donors::{self, DonorTexts, Donors};
 use crate::numerics::water_transfers::{self, AggregationKind};
 use numr::dtype::DType;
-use numr::ops::BinaryOps;
+use numr::ops::{BinaryOps, CompareOps, ConditionalOps, UnaryOps};
 use numr::runtime::Runtime;
 use numr::tensor::Tensor;
 
@@ -67,7 +67,10 @@ where
         let zero = self.scalar(0.0)?;
         let one = self.scalar(1.0)?;
         water_transfers::finite(c, &weir, "weir link volume").map_err(transfer_error)?;
-        let proposed = c.mul(&weir, &level)?;
+        let proposed_raw = c.mul(&weir, &level)?;
+        let deadband = self.scalar(1.0e-11)?;
+        let active = c.ge(&c.abs(&proposed_raw)?, &deadband)?;
+        let proposed = c.where_cond(&active, &proposed_raw, &zero)?;
         let donors = Donors {
             tree: &self.donors,
             a: &self.link_a,
