@@ -487,6 +487,67 @@ impl UnconfinedAquifer {
             .collect()
     }
 
+    /// Runs an independent subsurface-only spin-up over a sequence of forcing intervals.
+    ///
+    /// Each slice in `infiltration_series_m` and `pet_series_m` has length `cell_count` and
+    /// gives total infiltration and potential ET depths (`m`) over one interval of duration
+    /// `interval_dt_s` (e.g. `3600.0` for hourly or `86400.0` for daily spin-up). Exfiltrated
+    /// water leaves the subsurface domain as drained valley baseflow (assumed evacuated by rivers).
+    /// Returns `(final_head_m, final_root_zone_m)` ready to seed a coupled hydraulic simulation.
+    ///
+    /// # Errors
+    /// Rejects mismatched series lengths, mismatched cell counts, or nonpositive `interval_dt_s`.
+    pub fn spin_up(
+        &self,
+        infiltration_series_m: &[Vec<f64>],
+        pet_series_m: &[Vec<f64>],
+        interval_dt_s: f64,
+    ) -> Result<(Vec<f64>, Option<Vec<f64>>), EngineError> {
+        if infiltration_series_m.len() != pet_series_m.len() {
+            return Err(EngineError::rejected(
+                "groundwater spin_up",
+                format!(
+                    "infiltration steps ({}) != pet steps ({})",
+                    infiltration_series_m.len(),
+                    pet_series_m.len()
+                ),
+            ));
+        }
+        if !interval_dt_s.is_finite() || interval_dt_s <= 0.0 {
+            return Err(EngineError::rejected(
+                "groundwater spin_up",
+                format!("interval_dt_s={interval_dt_s}: require finite positive interval"),
+            ));
+        }
+        let mut storage = self.initial_storage_m.clone();
+        let mut root_zone = self.initial_root_zone_m().map(ToOwned::to_owned);
+        let zero_surf = vec![0.0; self.cell_count];
+        for (step_idx, (infil, pet)) in infiltration_series_m.iter().zip(pet_series_m).enumerate() {
+            if infil.len() != self.cell_count || pet.len() != self.cell_count {
+                return Err(EngineError::rejected(
+                    "groundwater spin_up",
+                    format!(
+                        "step {step_idx}: lengths ({}, {}) != cell_count {}",
+                        infil.len(),
+                        pet.len(),
+                        self.cell_count
+                    ),
+                ));
+            }
+            let out = self.step_coupled(
+                &storage,
+                root_zone.as_deref(),
+                infil,
+                pet,
+                &zero_surf,
+                interval_dt_s,
+            );
+            storage = out.next_storage_m;
+            root_zone = out.next_root_zone_m;
+        }
+        Ok((self.head_field(&storage), root_zone))
+    }
+
     /// Advances the unconfined aquifer over `dt` (seconds) given per-cell surface infiltration
     /// depths (`m`) and post-transport surface water depths (`m`), without root-zone PET forcing.
     pub fn step(
@@ -1524,6 +1585,52 @@ mod tests {
         assert!(depth_err_60 < 5e-3, "60s depth err too large: {depth_err_60}");
         assert!(depth_err_300 < 2e-2, "300s depth err too large: {depth_err_300}");
         assert!(head_err_60 <= head_err_300 + 1e-6, "finer multirate interval must not worsen head error");
+        Ok(())
+    }
+
+    #[test]
+    fn spin_up_builds_realistic_hillslope_to_valley_water_table() -> TestResult {
+        // 5x1 hillslope draining into valley cell 4 over 60 days of tropical rainfall (10 mm/day) and ET (4 mm/day).
+        let grid = CartesianGrid::new(5, 1, 100.0, 100.0)?;
+        let domain = Domain::new(
+            grid,
+            vec![20.0, 15.0, 10.0, 5.0, 2.0],
+            vec![0.04; 5],
+            vec![true; 5],
+            SpatialReference::new("projected".into(), "datum".into(), [0.0; 2])?,
+        )?;
+        let aq = UnconfinedAquifer::new(
+            &domain,
+            GroundwaterConfig {
+                aquifer_bottom_m: vec![10.0, 5.0, 0.0, -5.0, -8.0],
+                specific_yield: vec![0.15; 5],
+                hydraulic_conductivity_m_per_s: vec![5e-4; 5],
+                surface_leakance_per_s: vec![1e-6, 1e-6, 1e-6, 1e-6, 1e-5],
+                recharge_fraction: 1.0,
+                initial_head_m: Some(vec![16.0, 11.0, 6.0, 1.0, 0.0]),
+                constant_head_m: None,
+                allow_losing_seepage: false,
+                root_zone: Some(RootZoneConfig {
+                    root_depth_m: vec![1.0; 5],
+                    porosity: vec![0.45; 5],
+                    field_capacity: vec![0.30; 5],
+                    wilting_point: vec![0.12; 5],
+                    percolation_k_m_per_s: vec![1e-5; 5],
+                    percolation_exponent: 2.0,
+                    initial_moisture_m: Some(vec![0.25; 5]),
+                }),
+                step_interval_s: 0.0,
+            },
+        )?;
+        let infil = vec![vec![0.010; 5]; 60];
+        let pet = vec![vec![0.004; 5]; 60];
+        let (heads, rz) = aq.spin_up(&infil, &pet, 86_400.0)?;
+        let rz = rz.ok_or("root zone expected")?;
+        // Valley head must rise closer to the surface than initial 0.0 m without exceeding bed + small seepage head.
+        assert!(heads[4] > 0.5 && heads[4] <= 2.1, "valley head={}", heads[4]);
+        // Hillslope water table must stay monotonically above valley and below ground surface.
+        assert!(heads.windows(2).all(|w| w[0] > w[1]));
+        assert!(rz.iter().all(|&m| (0.12..=0.45).contains(&m)));
         Ok(())
     }
 }
