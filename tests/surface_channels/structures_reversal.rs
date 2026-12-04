@@ -127,8 +127,9 @@ fn swapping_the_endpoints_negates_every_volume_and_keeps_every_child_state() -> 
     assert_eq!(straight.len(), mirror.len());
     assert!(straight.iter().any(|v| *v > 0.0) && straight.iter().any(|v| *v < 0.0));
     for (index, (a, b)) in straight.iter().zip(&mirror).enumerate() {
+        let neg_a = if *a == 0.0 { 0.0 } else { -*a };
         assert_eq!(
-            (-a).to_bits(),
+            neg_a.to_bits(),
             b.to_bits(),
             "interval {index}: {a:e} against {b:e}"
         );

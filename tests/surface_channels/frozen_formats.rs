@@ -182,3 +182,16 @@ pub fn before_cutoff_localization(text: &str) -> String {
         "hydr-surface-channel-numr-cpu-15",
     )
 }
+
+pub fn before_subsurface_and_subgrid(text: &str) -> String {
+    text.replace(
+        ", baseflow_storage_m: None, root_zone_storage_m: None }",
+        " }",
+    )
+    .replace(", baseflow_in_m3: 0.0, root_zone_et_m3: 0.0", "")
+    .replace(
+        ", baseflow_inflow_volume: 0.0, root_zone_et_volume: 0.0",
+        "",
+    )
+    .replace(", baseflow_inflow_depth_m: 0.0", "")
+}
