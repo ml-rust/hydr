@@ -228,7 +228,8 @@ fn surface_channels_nest_and_attach_declared_components() -> Result {
         triangle,
         surveyed_setup.reaches[0].definition.geometry.clone(),
     ] {
-        let component = geometry_component(&geometry);
+        let component = geometry_component(&geometry)
+            .ok_or_else(|| format!("missing capability component for {geometry:?}"))?;
         assert!(declared.nested.contains(&component), "{component:?}");
     }
     assert!(declared.nested.contains(&ComponentId::SurfaceSolver));

@@ -80,6 +80,16 @@ where
     ) -> Result<(), ChannelError> {
         let c = client;
         let reject = |message| ChannelError::input(message).at(index);
+        if matches!(definition.geometry, ChannelGeometry::Trapezoidal { .. })
+            && matches!(
+                self,
+                Self::Stage { .. } | Self::Discharge { .. } | Self::QuiescentReservoir { .. }
+            )
+        {
+            return Err(reject(
+                "trapezoidal channel endpoints support Wall, Exterior, and FluxPort only: Stage, Discharge, and QuiescentReservoir are unsupported for trapezoidal geometry",
+            ));
+        }
         match self {
             Self::Wall => Ok(()),
             Self::FluxPort(port) => port.check(c).map_err(|error| match error {

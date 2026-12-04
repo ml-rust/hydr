@@ -109,10 +109,8 @@ where
                     Ok(if count == 1 {
                         client.cat(&[&first, &last], 0)?
                     } else {
-                        let middle = client.midpoint(
-                            &t.narrow(0, 0, count - 1)?,
-                            &t.narrow(0, 1, count - 1)?,
-                        )?;
+                        let middle = client
+                            .midpoint(&t.narrow(0, 0, count - 1)?, &t.narrow(0, 1, count - 1)?)?;
                         client.cat(&[&first, &middle, &last], 0)?
                     })
                 };
@@ -260,7 +258,8 @@ where
                 let four_za = self.client.mul_scalar(&self.client.mul(z, area)?, 4.0)?;
                 let disc = self.client.sqrt(&self.client.add(&b2, &four_za)?)?;
                 let denom = self.client.add(b, &disc)?;
-                self.client.div(&self.client.mul_scalar(area, 2.0)?, &denom)?
+                self.client
+                    .div(&self.client.mul_scalar(area, 2.0)?, &denom)?
             }
             TensorGeometry::Triangular(section) => self
                 .client

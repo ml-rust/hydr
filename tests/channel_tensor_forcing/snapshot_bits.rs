@@ -67,6 +67,17 @@ fields!(
     manning_n,
 );
 
+fields!(
+    TrapezoidalChannelCell,
+    id,
+    length_m,
+    bottom_width_m,
+    side_slope_h_per_v,
+    bed_elevation_m,
+    maximum_depth_m,
+    manning_n,
+);
+
 fields!(ChannelReachDefinition, geometry, config,);
 
 fields!(
@@ -345,6 +356,7 @@ impl FloatBits for ChannelGeometry {
                 numerical.append_bits(bits);
             }
             Self::Rectangular { cells } => cells.append_bits(bits),
+            Self::Trapezoidal { cells } => cells.append_bits(bits),
             Self::PrismaticTriangular {
                 left_bank_slope_h_per_v,
                 right_bank_slope_h_per_v,

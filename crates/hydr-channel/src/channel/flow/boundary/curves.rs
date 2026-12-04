@@ -85,15 +85,16 @@ where
             TensorGeometry::Surveyed(_) => Err(ChannelError::numerical(
                 "surveyed scalar traces take the certified surveyed path: inspect direct-frame dispatch",
             )),
+            TensorGeometry::Trapezoidal(_) => Err(ChannelError::input(
+                "trapezoidal reaches do not support Stage, Discharge, or QuiescentReservoir endpoint policies: use Wall, Exterior, or FluxPort",
+            )),
             TensorGeometry::Triangular(g) => self.triangular_curve_nominal(g, h, hi),
-            TensorGeometry::Rectangular(_) | TensorGeometry::Trapezoidal(_) => {
-                Ok(crate::numerics::curve(
-                    &self.client,
-                    h,
-                    hi,
-                    self.definition.config.gravity,
-                )?)
-            }
+            TensorGeometry::Rectangular(_) => Ok(crate::numerics::curve(
+                &self.client,
+                h,
+                hi,
+                self.definition.config.gravity,
+            )?),
         }
     }
     fn boundary_curve_point(

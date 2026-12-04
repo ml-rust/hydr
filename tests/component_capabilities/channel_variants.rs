@@ -130,7 +130,7 @@ fn tensor_samples() -> Result<[ChannelTensorBoundary<crate::runtime::Runtime>; 6
 fn channel_public_variants_are_classified() -> TestResult {
     for kind in KINDS {
         let capabilities = kind.capabilities();
-        assert_eq!(Kind::of(&definition(kind, 1, false).geometry), kind);
+        assert_eq!(Kind::of(&definition(kind, 1, false).geometry), Some(kind));
         // Every geometry admits every public endpoint policy at both ends.
         for boundary in samples()? {
             let class = boundary_kind(&boundary);

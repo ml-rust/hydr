@@ -143,12 +143,13 @@ pub const STRUCTURE_REGIMES: [StructureRegime; 18] = [
     StructureRegime::Closed,
 ];
 
-/// Nested reach of a linked geometry.
-pub fn geometry_component(geometry: &ChannelGeometry) -> ComponentId {
+/// Nested reach of a linked geometry, or `None` for variants without a declared component id.
+pub fn geometry_component(geometry: &ChannelGeometry) -> Option<ComponentId> {
     match geometry {
-        ChannelGeometry::Rectangular { .. } => ComponentId::ChannelReachRectangular,
-        ChannelGeometry::PrismaticTriangular { .. } => ComponentId::ChannelReachTriangular,
-        ChannelGeometry::PrismaticSurveyed { .. } => ComponentId::ChannelReachSurveyed,
+        ChannelGeometry::Rectangular { .. } => Some(ComponentId::ChannelReachRectangular),
+        ChannelGeometry::PrismaticTriangular { .. } => Some(ComponentId::ChannelReachTriangular),
+        ChannelGeometry::PrismaticSurveyed { .. } => Some(ComponentId::ChannelReachSurveyed),
+        ChannelGeometry::Trapezoidal { .. } => None,
     }
 }
 

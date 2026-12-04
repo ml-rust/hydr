@@ -10,6 +10,4 @@ pub use definition::{
 };
 pub(in crate::channel::flow) use surveyed::{SurveyedGeometry, section_error};
 pub use surveyed_config::ChannelSurveyedConfig;
-pub(in crate::channel::flow) use tensor::{
-    TensorGeometry, TrapezoidalGeometry, TriangleGeometry,
-};
+pub(in crate::channel::flow) use tensor::{TensorGeometry, TrapezoidalGeometry, TriangleGeometry};

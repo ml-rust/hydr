@@ -68,7 +68,16 @@ where
                 (cells[cell].bed_elevation_m, cells[cell].width_m, false)
             }
             ChannelGeometry::Trapezoidal { cells } => {
-                (cells[cell].bed_elevation_m, cells[cell].bottom_width_m, false)
+                if cells[cell].side_slope_h_per_v != 0.0 {
+                    return Err(ChannelError::input(
+                        "port-section-mismatch: a reach-end port needs a rectangular end cell of the port width; trapezoidal side_slope_h_per_v > 0.0 drops the bank hydrostatic force, so use side_slope_h_per_v == 0.0 or connect this reach through bank links",
+                    ));
+                }
+                (
+                    cells[cell].bed_elevation_m,
+                    cells[cell].bottom_width_m,
+                    false,
+                )
             }
             ChannelGeometry::PrismaticSurveyed { profile, .. } => {
                 let width = surveyed_rectangle_width(profile).ok_or_else(|| {
@@ -150,7 +159,7 @@ pub fn surveyed_rectangle_width(profile: &CrossSectionDefinition) -> Option<f64>
 mod tests {
     use super::super::{
         ChannelConfig, ChannelInitialState, ChannelReachDefinition, RectangularChannelCell,
-        TriangularChannelCell,
+        TrapezoidalChannelCell, TriangularChannelCell,
     };
     use super::*;
     use numr::runtime::cpu::{CpuClient, CpuDevice, CpuRuntime, ParallelismConfig};
@@ -293,6 +302,75 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("port-section-mismatch"), "{message}");
         assert!(message.contains("rectangular end cell"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    fn trapezoidal_end_state_rejects_sloped_bank_and_admits_vertical_bank() -> TestResult {
+        let trap_reach =
+            |end_slope: f64| -> Result<ChannelReach<CpuRuntime>, Box<dyn std::error::Error>> {
+                Ok(ChannelReach::new(
+                    client(),
+                    ChannelReachDefinition {
+                        vertical_datum: "synthetic datum".into(),
+                        provenance: "trapezoidal end state fixture".into(),
+                        geometry: ChannelGeometry::Trapezoidal {
+                            cells: vec![
+                                TrapezoidalChannelCell {
+                                    id: "a".into(),
+                                    length_m: 5.0,
+                                    bottom_width_m: 3.0,
+                                    side_slope_h_per_v: end_slope,
+                                    bed_elevation_m: 0.25,
+                                    maximum_depth_m: 4.0,
+                                    manning_n: 0.0,
+                                },
+                                TrapezoidalChannelCell {
+                                    id: "b".into(),
+                                    length_m: 5.0,
+                                    bottom_width_m: 3.0,
+                                    side_slope_h_per_v: 2.0,
+                                    bed_elevation_m: 0.0,
+                                    maximum_depth_m: 4.0,
+                                    manning_n: 0.0,
+                                },
+                            ],
+                        },
+                        lateral_bindings: Vec::new(),
+                        config: ChannelConfig::default(),
+                    },
+                    ChannelInitialState {
+                        time_s: 0.0,
+                        volume_m3: vec![15.0, 25.0],
+                        longitudinal_momentum_m4_per_s: vec![3.0, 0.0],
+                    },
+                )?)
+            };
+
+        let sloped = trap_reach(1.5)?;
+        let err_left = sloped
+            .coupling_end_state(ChannelEnd::Left)
+            .err()
+            .ok_or("sloped trapezoidal end must reject")?;
+        assert!(matches!(err_left, ChannelError::InvalidInput { .. }));
+        assert!(err_left.to_string().contains("port-section-mismatch"));
+        let err_right = sloped
+            .coupling_end_state(ChannelEnd::Right)
+            .err()
+            .ok_or("sloped right trapezoidal end must reject")?;
+        assert!(err_right.to_string().contains("port-section-mismatch"));
+
+        let vertical_left = trap_reach(0.0)?;
+        let left_state = vertical_left.coupling_end_state(ChannelEnd::Left)?;
+        assert_eq!(left_state.cell, 0);
+        assert_eq!(left_state.width_m.to_bits(), 3.0_f64.to_bits());
+        assert_eq!(left_state.bed_elevation_m.to_bits(), 0.25_f64.to_bits());
+        assert_eq!(left_state.depth_m.try_to_vec::<f64>()?, vec![1.0]);
+        let q_per_width = left_state
+            .discharge_per_width_m2_per_s
+            .try_to_vec::<f64>()?;
+        assert_eq!(q_per_width.len(), 1);
+        assert!((q_per_width[0] - 0.2).abs() < 1e-12, "got {q_per_width:?}");
         Ok(())
     }
 }

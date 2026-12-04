@@ -256,6 +256,7 @@ fn reservoir_candidates_preserve_postfriction_admission() -> TestResult {
             let mut layout = definition(fixture.shape, 1, 128.0, 4.0, 1.0);
             match &mut layout.geometry {
                 ChannelGeometry::Rectangular { cells } => cells[0].manning_n = 0.03,
+                ChannelGeometry::Trapezoidal { cells } => cells[0].manning_n = 0.03,
                 ChannelGeometry::PrismaticTriangular { cells, .. } => cells[0].manning_n = 0.03,
                 ChannelGeometry::PrismaticSurveyed { .. } => {
                     return Err(

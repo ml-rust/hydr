@@ -286,8 +286,8 @@ impl ChannelGeometry {
                         ))
                         .at(index));
                     }
-                    let max_area =
-                        (c.bottom_width_m + c.side_slope_h_per_v * c.maximum_depth_m) * c.maximum_depth_m;
+                    let max_area = (c.bottom_width_m + c.side_slope_h_per_v * c.maximum_depth_m)
+                        * c.maximum_depth_m;
                     let max_vol = max_area * c.length_m;
                     if !max_vol.is_finite() || max_vol <= 0.0 {
                         return Err(ChannelError::input(format!(

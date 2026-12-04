@@ -51,12 +51,13 @@ impl Kind {
         }
     }
 
-    /// Kind of a public geometry. A new geometry variant fails to compile here.
-    pub fn of(geometry: &ChannelGeometry) -> Self {
+    /// Kind of a public geometry, or `None` for variants without a declared component id.
+    pub fn of(geometry: &ChannelGeometry) -> Option<Self> {
         match geometry {
-            ChannelGeometry::Rectangular { .. } => Self::Rectangular,
-            ChannelGeometry::PrismaticTriangular { .. } => Self::Triangular,
-            ChannelGeometry::PrismaticSurveyed { .. } => Self::Surveyed,
+            ChannelGeometry::Rectangular { .. } => Some(Self::Rectangular),
+            ChannelGeometry::PrismaticTriangular { .. } => Some(Self::Triangular),
+            ChannelGeometry::PrismaticSurveyed { .. } => Some(Self::Surveyed),
+            ChannelGeometry::Trapezoidal { .. } => None,
         }
     }
 

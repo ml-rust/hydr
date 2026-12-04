@@ -100,24 +100,36 @@ where
         let c = &self.client;
         let count = self.count();
         let gravity = self.definition.config.gravity;
-        // Rectangular c = sqrt(g h). Triangular c = sqrt(g A / T) = sqrt(g h / 2).
-        let sound_factor = match &self.geometry {
-            TensorGeometry::Rectangular(_) | TensorGeometry::Trapezoidal(_) => gravity,
-            TensorGeometry::Triangular(_) => gravity * 0.5,
-            TensorGeometry::Surveyed(_) => {
-                return Err(ChannelError::numerical(
-                    "surveyed flux ports take the hydraulic-depth speed check: inspect surveyed flux dispatch",
-                ));
-            }
-        };
+        if matches!(&self.geometry, TensorGeometry::Surveyed(_)) {
+            return Err(ChannelError::numerical(
+                "surveyed flux ports take the hydraulic-depth speed check: inspect surveyed flux dispatch",
+            ));
+        }
         for (endpoint, boundary) in [left, right].into_iter().enumerate() {
             let ChannelTensorBoundary::FluxPort(port) = boundary else {
                 continue;
             };
             let cell = if endpoint == 0 { 0 } else { count - 1 };
-            let characteristic = |depth: &Tensor<R>, velocity: &Tensor<R>| {
-                let sound = c.sqrt(&c.mul_scalar(depth, sound_factor)?)?;
-                lower::<R>(c, &c.add(&c.abs(velocity)?, &sound)?)
+            let characteristic = |depth: &Tensor<R>,
+                                  velocity: &Tensor<R>|
+             -> Result<Tensor<R>, ChannelError> {
+                let sound = match &self.geometry {
+                    TensorGeometry::Rectangular(_) => c.sqrt(&c.mul_scalar(depth, gravity)?)?,
+                    TensorGeometry::Triangular(_) => {
+                        c.sqrt(&c.mul_scalar(depth, gravity * 0.5)?)?
+                    }
+                    TensorGeometry::Trapezoidal(g) => {
+                        let b = g.bottom_width.narrow(0, cell, 1)?;
+                        let z = g.side_slope.narrow(0, cell, 1)?;
+                        self.trap_celerity(&b, &z, depth)?
+                    }
+                    TensorGeometry::Surveyed(_) => {
+                        return Err(ChannelError::numerical(
+                            "surveyed flux ports take the hydraulic-depth speed check: inspect surveyed flux dispatch",
+                        ));
+                    }
+                };
+                Ok(lower::<R>(c, &c.add(&c.abs(velocity)?, &sound)?)?)
             };
             let average = characteristic(
                 &fields.depth.narrow(0, cell, 1)?,

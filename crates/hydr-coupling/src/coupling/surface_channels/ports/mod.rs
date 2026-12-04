@@ -156,9 +156,16 @@ pub(super) fn check_ports(
             (ChannelGeometry::Rectangular { cells }, _) => cells
                 .get(cell)
                 .map(|c| (c.id.as_str(), c.width_m, c.bed_elevation_m)),
-            (ChannelGeometry::Trapezoidal { cells }, _) => cells
-                .get(cell)
-                .map(|c| (c.id.as_str(), c.bottom_width_m, c.bed_elevation_m)),
+            (ChannelGeometry::Trapezoidal { cells }, _) => match cells.get(cell) {
+                Some(c) if c.side_slope_h_per_v != 0.0 => {
+                    return Err(SurfaceChannelError::input(format!(
+                        "port-section-mismatch: port={id:?} reach={:?} end={end} geometry=trapezoidal side_slope_h_per_v={}: a port needs a rectangular end cell of the face width (side_slope_h_per_v == 0.0); use side_slope_h_per_v == 0.0 or connect this reach through bank links",
+                        port.reach_id, c.side_slope_h_per_v
+                    )));
+                }
+                Some(c) => Some((c.id.as_str(), c.bottom_width_m, c.bed_elevation_m)),
+                None => None,
+            },
             (_, Some(width)) => channel_cells(definition)
                 .get(cell)
                 .map(|&(cell_id, bed)| (cell_id, width, bed)),
@@ -211,7 +218,7 @@ mod tests {
         ported, rectangular, rejection, surveyed, surveyed_rectangle, x_face, y_face,
     };
     use super::*;
-    use crate::channel::{ChannelReachDefinition, TriangularChannelCell};
+    use crate::channel::{ChannelReachDefinition, TrapezoidalChannelCell, TriangularChannelCell};
     use ChannelEnd::{Left, Right};
 
     fn definition(
@@ -395,6 +402,67 @@ mod tests {
             return Err("a triangle end admitted".into());
         };
         contains(&message, &["port-section-mismatch", "geometry=triangular"])
+    }
+
+    #[test]
+    fn a_sloped_trapezoidal_end_rejects_as_a_section_mismatch() -> TestResult {
+        let trapezoidal = ChannelReachDefinition {
+            geometry: ChannelGeometry::Trapezoidal {
+                cells: (0..3)
+                    .map(|i| TrapezoidalChannelCell {
+                        id: format!("cell-{i}"),
+                        length_m: 2.0,
+                        bottom_width_m: REACH_WIDTH,
+                        side_slope_h_per_v: if i == 0 { 1.5 } else { 0.0 },
+                        bed_elevation_m: ALPHA_BED,
+                        maximum_depth_m: 4.0,
+                        manning_n: 0.0,
+                    })
+                    .collect(),
+            },
+            ..rectangular(3, ALPHA_BED)
+        };
+        let Err(message) = alpha_left_on(trapezoidal)? else {
+            return Err("a sloped trapezoidal end admitted".into());
+        };
+        contains(
+            &message,
+            &[
+                "port-section-mismatch",
+                "geometry=trapezoidal",
+                "side_slope_h_per_v=1.5",
+            ],
+        )
+    }
+
+    #[test]
+    fn a_vertical_bank_trapezoidal_end_of_the_face_width_admits() -> TestResult {
+        let trapezoidal = ChannelReachDefinition {
+            geometry: ChannelGeometry::Trapezoidal {
+                cells: (0..3)
+                    .map(|i| TrapezoidalChannelCell {
+                        id: format!("cell-{i}"),
+                        length_m: 2.0,
+                        bottom_width_m: REACH_WIDTH,
+                        side_slope_h_per_v: if i == 0 { 0.0 } else { 1.5 },
+                        bed_elevation_m: ALPHA_BED,
+                        maximum_depth_m: 4.0,
+                        manning_n: 0.0,
+                    })
+                    .collect(),
+            },
+            ..rectangular(3, ALPHA_BED)
+        };
+        let admitted = alpha_left_on(trapezoidal)?;
+        let ports =
+            admitted.map_err(|message| format!("vertical-bank trapezoidal rejected: {message}"))?;
+        let [port] = ports.as_slice() else {
+            return Err("one port admits".into());
+        };
+        assert_eq!(port.cell, 0);
+        assert_eq!(port.width_m.to_bits(), REACH_WIDTH.to_bits());
+        assert_eq!(port.ghost_bed_m.to_bits(), ALPHA_BED.to_bits());
+        Ok(())
     }
 
     #[test]

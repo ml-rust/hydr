@@ -124,12 +124,13 @@ pub fn lateral_kind(direction: ChannelLateralDirection) -> SourceKind {
     }
 }
 
-/// Nested reach of a channel geometry.
-pub fn geometry_component(geometry: &ChannelGeometry) -> ComponentId {
+/// Nested reach of a channel geometry, or `None` for variants without a declared component id.
+pub fn geometry_component(geometry: &ChannelGeometry) -> Option<ComponentId> {
     match geometry {
-        ChannelGeometry::Rectangular { .. } => ComponentId::ChannelReachRectangular,
-        ChannelGeometry::PrismaticTriangular { .. } => ComponentId::ChannelReachTriangular,
-        ChannelGeometry::PrismaticSurveyed { .. } => ComponentId::ChannelReachSurveyed,
+        ChannelGeometry::Rectangular { .. } => Some(ComponentId::ChannelReachRectangular),
+        ChannelGeometry::PrismaticTriangular { .. } => Some(ComponentId::ChannelReachTriangular),
+        ChannelGeometry::PrismaticSurveyed { .. } => Some(ComponentId::ChannelReachSurveyed),
+        ChannelGeometry::Trapezoidal { .. } => None,
     }
 }
 
@@ -198,11 +199,9 @@ fn pool_public_variants_are_classified() -> TestResult {
         triangular.reaches[0].definition.geometry.clone(),
         surveyed_geometry("datum"),
     ] {
-        assert!(
-            channel_pools
-                .nested
-                .contains(&geometry_component(&geometry))
-        );
+        let component = geometry_component(&geometry)
+            .ok_or_else(|| format!("missing capability component for {geometry:?}"))?;
+        assert!(channel_pools.nested.contains(&component));
     }
     for direction in [
         ChannelLateralDirection::Inflow,
