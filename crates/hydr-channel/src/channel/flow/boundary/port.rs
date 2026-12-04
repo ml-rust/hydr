@@ -102,7 +102,7 @@ where
         let gravity = self.definition.config.gravity;
         // Rectangular c = sqrt(g h). Triangular c = sqrt(g A / T) = sqrt(g h / 2).
         let sound_factor = match &self.geometry {
-            TensorGeometry::Rectangular(_) => gravity,
+            TensorGeometry::Rectangular(_) | TensorGeometry::Trapezoidal(_) => gravity,
             TensorGeometry::Triangular(_) => gravity * 0.5,
             TensorGeometry::Surveyed(_) => {
                 return Err(ChannelError::numerical(

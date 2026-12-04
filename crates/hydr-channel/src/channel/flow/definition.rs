@@ -1,4 +1,4 @@
-pub use super::geometry::{ChannelGeometry, TriangularChannelCell};
+pub use super::geometry::{ChannelGeometry, TrapezoidalChannelCell, TriangularChannelCell};
 use super::{ChannelConfig, ChannelError};
 use crate::forcing::WaterAmount;
 use std::collections::BTreeSet;

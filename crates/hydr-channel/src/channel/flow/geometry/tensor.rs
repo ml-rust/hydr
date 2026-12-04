@@ -10,12 +10,21 @@ use numr::tensor::Tensor;
 pub(in crate::channel::flow) enum TensorGeometry<R: Runtime<DType = DType>> {
     Surveyed(Box<super::surveyed::SurveyedGeometry<R>>),
     Rectangular(Box<RectangularGeometry<R>>),
+    Trapezoidal(Box<TrapezoidalGeometry<R>>),
     Triangular(Box<TriangleGeometry<R>>),
 }
 
 pub(in crate::channel::flow) struct RectangularGeometry<R: Runtime<DType = DType>> {
     pub width: Tensor<R>,
     pub face_width: Tensor<R>,
+}
+
+pub(in crate::channel::flow) struct TrapezoidalGeometry<R: Runtime<DType = DType>> {
+    pub bottom_width: Tensor<R>,
+    pub side_slope: Tensor<R>,
+    pub bank_contact_factor: Tensor<R>,
+    pub face_bottom_width: Tensor<R>,
+    pub face_side_slope: Tensor<R>,
 }
 
 pub(in crate::channel::flow) struct TriangleGeometry<R: Runtime<DType = DType>> {
@@ -80,6 +89,41 @@ where
                 Ok(Self::Rectangular(Box::new(RectangularGeometry {
                     width,
                     face_width,
+                })))
+            }
+            ChannelGeometry::Trapezoidal { cells } => {
+                let b_vals: Vec<_> = cells.iter().map(|c| c.bottom_width_m).collect();
+                let z_vals: Vec<_> = cells.iter().map(|c| c.side_slope_h_per_v).collect();
+                let contact_vals: Vec<_> = cells
+                    .iter()
+                    .map(|c| 2.0 * c.side_slope_h_per_v.hypot(1.0))
+                    .collect();
+                let count = b_vals.len();
+                let bottom_width = Tensor::<R>::from_slice(&b_vals, &[count], client.device())?;
+                let side_slope = Tensor::<R>::from_slice(&z_vals, &[count], client.device())?;
+                let bank_contact_factor =
+                    Tensor::<R>::from_slice(&contact_vals, &[count], client.device())?;
+                let face_mid = |t: &Tensor<R>| -> Result<Tensor<R>, ChannelError> {
+                    let first = t.narrow(0, 0, 1)?;
+                    let last = t.narrow(0, count - 1, 1)?;
+                    Ok(if count == 1 {
+                        client.cat(&[&first, &last], 0)?
+                    } else {
+                        let middle = client.midpoint(
+                            &t.narrow(0, 0, count - 1)?,
+                            &t.narrow(0, 1, count - 1)?,
+                        )?;
+                        client.cat(&[&first, &middle, &last], 0)?
+                    })
+                };
+                let face_bottom_width = face_mid(&bottom_width)?;
+                let face_side_slope = face_mid(&side_slope)?;
+                Ok(Self::Trapezoidal(Box::new(TrapezoidalGeometry {
+                    bottom_width,
+                    side_slope,
+                    bank_contact_factor,
+                    face_bottom_width,
+                    face_side_slope,
                 })))
             }
             ChannelGeometry::PrismaticTriangular {
@@ -207,6 +251,17 @@ where
         Ok(match &self.geometry {
             TensorGeometry::Surveyed(section) => section.recover_depth(area)?,
             TensorGeometry::Rectangular(section) => self.client.div(area, &section.width)?,
+            TensorGeometry::Trapezoidal(section) => {
+                // Cancellation-free Citardauq inverse of A = (b + z h) h:
+                // h = 2 A / (b + sqrt(b^2 + 4 z A)), exact even as z -> 0 or A -> 0.
+                let b = &section.bottom_width;
+                let z = &section.side_slope;
+                let b2 = self.client.mul(b, b)?;
+                let four_za = self.client.mul_scalar(&self.client.mul(z, area)?, 4.0)?;
+                let disc = self.client.sqrt(&self.client.add(&b2, &four_za)?)?;
+                let denom = self.client.add(b, &disc)?;
+                self.client.div(&self.client.mul_scalar(area, 2.0)?, &denom)?
+            }
             TensorGeometry::Triangular(section) => self
                 .client
                 .div(&self.client.sqrt(area)?, &section.root_coefficient)?,
@@ -228,6 +283,10 @@ where
             TensorGeometry::Rectangular(section) => self
                 .client
                 .add(&section.width, &self.client.mul_scalar(depth, 2.0)?)?,
+            TensorGeometry::Trapezoidal(section) => self.client.add(
+                &section.bottom_width,
+                &self.client.mul(depth, &section.bank_contact_factor)?,
+            )?,
             TensorGeometry::Triangular(section) => self.client.add(
                 &self.client.mul(depth, &section.left_contact_factor)?,
                 &self.client.mul(depth, &section.right_contact_factor)?,

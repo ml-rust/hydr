@@ -34,6 +34,7 @@ use std::collections::BTreeSet;
 fn cell_bed(geometry: &ChannelGeometry, index: usize) -> Option<f64> {
     match geometry {
         ChannelGeometry::Rectangular { cells } => cells.get(index).map(|c| c.bed_elevation_m),
+        ChannelGeometry::Trapezoidal { cells } => cells.get(index).map(|c| c.bed_elevation_m),
         ChannelGeometry::PrismaticTriangular {
             bed_elevation_m,
             cells,

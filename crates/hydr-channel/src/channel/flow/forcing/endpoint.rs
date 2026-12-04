@@ -176,6 +176,13 @@ where
                         }
                         c.mul_scalar(&unit, cells[index].width_m)?
                     }
+                    ChannelGeometry::Trapezoidal { cells } => {
+                        let tc = &cells[index];
+                        let zh = c.mul_scalar(depth, tc.side_slope_h_per_v)?;
+                        let mean_w = c.add_scalar(&zh, tc.bottom_width_m)?;
+                        let area = c.mul(&mean_w, depth)?;
+                        c.mul(&area, velocity)?
+                    }
                     ChannelGeometry::PrismaticTriangular {
                         left_bank_slope_h_per_v: left,
                         right_bank_slope_h_per_v: right,

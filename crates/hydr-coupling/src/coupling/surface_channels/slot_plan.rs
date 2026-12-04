@@ -12,6 +12,11 @@ pub(super) enum SlotSection {
     Rectangular {
         width_m: f64,
     },
+    Trapezoidal {
+        bottom_width_m: f64,
+        side_slope_h_per_v: f64,
+        bed_m: f64,
+    },
     Triangular {
         slope_sum: f64,
         bed_m: f64,
@@ -48,6 +53,17 @@ impl SlotPlan {
                     },
                 }
             }
+            ChannelGeometry::Trapezoidal { cells } => {
+                let cell = cells.get(cell).ok_or_else(missing)?;
+                Self {
+                    length_m: cell.length_m,
+                    section: SlotSection::Trapezoidal {
+                        bottom_width_m: cell.bottom_width_m,
+                        side_slope_h_per_v: cell.side_slope_h_per_v,
+                        bed_m: cell.bed_elevation_m,
+                    },
+                }
+            }
             ChannelGeometry::PrismaticTriangular {
                 left_bank_slope_h_per_v,
                 right_bank_slope_h_per_v,
@@ -77,6 +93,11 @@ impl SlotPlan {
     pub fn width(&self, stage: f64) -> f64 {
         match &self.section {
             SlotSection::Rectangular { width_m } => *width_m,
+            SlotSection::Trapezoidal {
+                bottom_width_m,
+                side_slope_h_per_v,
+                bed_m,
+            } => bottom_width_m + 2.0 * side_slope_h_per_v * (stage - bed_m).max(0.0),
             SlotSection::Triangular { slope_sum, bed_m } => slope_sum * (stage - bed_m).max(0.0),
             SlotSection::Surveyed { points } => points
                 .windows(2)

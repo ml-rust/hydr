@@ -151,7 +151,9 @@ where
                 self.finite(&frequency, "width-aware CFL frequency")?;
                 frequency
             }
-            TensorGeometry::Triangular(_) | TensorGeometry::Surveyed(_) => {
+            TensorGeometry::Trapezoidal(_)
+            | TensorGeometry::Triangular(_)
+            | TensorGeometry::Surveyed(_) => {
                 let from_left = speed.rightward.narrow(0, 0, count)?;
                 let from_right = speed.leftward.narrow(0, 1, count)?;
                 let frequency = if let Some(internal) = internal {

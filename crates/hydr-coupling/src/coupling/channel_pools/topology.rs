@@ -212,6 +212,15 @@ fn endpoint_bed(geometry: &ChannelGeometry, endpoint: usize) -> Result<f64, Chan
             cell.map(|c| c.bed_elevation_m)
                 .ok_or_else(|| ChannelPoolError::input("empty channel: supply endpoint geometry"))
         }
+        ChannelGeometry::Trapezoidal { cells } => {
+            let cell = if endpoint == 0 {
+                cells.first()
+            } else {
+                cells.last()
+            };
+            cell.map(|c| c.bed_elevation_m)
+                .ok_or_else(|| ChannelPoolError::input("empty channel: supply endpoint geometry"))
+        }
         ChannelGeometry::PrismaticTriangular {
             bed_elevation_m, ..
         } => Ok(*bed_elevation_m),

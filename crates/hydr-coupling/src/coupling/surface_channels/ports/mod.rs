@@ -131,6 +131,7 @@ pub(super) fn check_ports(
         let definition = &setup.reaches[reach].definition;
         let (count, surveyed_width) = match &definition.geometry {
             ChannelGeometry::Rectangular { cells } => (cells.len(), None),
+            ChannelGeometry::Trapezoidal { cells } => (cells.len(), None),
             ChannelGeometry::PrismaticTriangular { .. } => {
                 return Err(SurfaceChannelError::input(format!(
                     "port-section-mismatch: port={id:?} reach={:?} geometry=triangular: a port needs a rectangular end cell of the face width; use a rectangular reach or connect this reach through bank links",
@@ -155,6 +156,9 @@ pub(super) fn check_ports(
             (ChannelGeometry::Rectangular { cells }, _) => cells
                 .get(cell)
                 .map(|c| (c.id.as_str(), c.width_m, c.bed_elevation_m)),
+            (ChannelGeometry::Trapezoidal { cells }, _) => cells
+                .get(cell)
+                .map(|c| (c.id.as_str(), c.bottom_width_m, c.bed_elevation_m)),
             (_, Some(width)) => channel_cells(definition)
                 .get(cell)
                 .map(|&(cell_id, bed)| (cell_id, width, bed)),

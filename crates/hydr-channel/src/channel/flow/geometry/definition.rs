@@ -26,6 +26,32 @@ pub struct TriangularChannelCell {
     pub manning_n: f64,
 }
 
+/// One symmetric trapezoidal cell with explicit local bed, bottom width, and bank side slope.
+///
+/// Cross-section properties at depth `h >= 0`:
+/// - top width `T(h) = bottom_width_m + 2 * side_slope_h_per_v * h`
+/// - flow area `A(h) = (bottom_width_m + side_slope_h_per_v * h) * h`
+/// - wetted perimeter `P(h) = bottom_width_m + 2 * h * sqrt(1 + side_slope_h_per_v^2)`
+///
+/// Reduces identically to a rectangular cell when `side_slope_h_per_v == 0.0`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrapezoidalChannelCell {
+    /// Unique stable cell identity.
+    pub id: String,
+    /// Longitudinal cell length in metres.
+    pub length_m: f64,
+    /// Clear bed bottom width in metres (`> 0`).
+    pub bottom_width_m: f64,
+    /// Symmetric bank side slope in horizontal metres per vertical metre (`>= 0`).
+    pub side_slope_h_per_v: f64,
+    /// Bed elevation in the reach's declared vertical datum, in metres.
+    pub bed_elevation_m: f64,
+    /// Highest supported depth in metres.
+    pub maximum_depth_m: f64,
+    /// Manning roughness in s/m^(1/3), including zero for frictionless flow.
+    pub manning_n: f64,
+}
+
 /// Declared section geometry for one connected reach.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChannelGeometry {
@@ -42,6 +68,11 @@ pub enum ChannelGeometry {
     Rectangular {
         /// Ordered connected cells.
         cells: Vec<RectangularChannelCell>,
+    },
+    /// Symmetric trapezoidal sections with explicit local beds, bottom widths, and side slopes.
+    Trapezoidal {
+        /// Ordered connected cells.
+        cells: Vec<TrapezoidalChannelCell>,
     },
     /// One horizontal triangular section shared by every cell.
     PrismaticTriangular {
@@ -70,6 +101,7 @@ impl ChannelGeometry {
         match self {
             Self::PrismaticSurveyed { cells, .. } => cells.len(),
             Self::Rectangular { cells } => cells.len(),
+            Self::Trapezoidal { cells } => cells.len(),
             Self::PrismaticTriangular { cells, .. } => cells.len(),
         }
     }
@@ -96,6 +128,16 @@ impl ChannelGeometry {
                 }
             }
             Self::Rectangular { cells } => {
+                let c = &cells[index];
+                CellMetadata {
+                    id: &c.id,
+                    length_m: c.length_m,
+                    bed_elevation_m: c.bed_elevation_m,
+                    maximum_depth_m: c.maximum_depth_m,
+                    manning_n: c.manning_n,
+                }
+            }
+            Self::Trapezoidal { cells } => {
                 let c = &cells[index];
                 CellMetadata {
                     id: &c.id,
@@ -173,6 +215,13 @@ impl ChannelGeometry {
             (Self::Rectangular { cells: a }, Self::Rectangular { cells: b }) => {
                 a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a.width_m, b.width_m))
             }
+            (Self::Trapezoidal { cells: a }, Self::Trapezoidal { cells: b }) => {
+                a.len() == b.len()
+                    && a.iter().zip(b).all(|(a, b)| {
+                        same(a.bottom_width_m, b.bottom_width_m)
+                            && same(a.side_slope_h_per_v, b.side_slope_h_per_v)
+                    })
+            }
             (
                 Self::PrismaticTriangular {
                     left_bank_slope_h_per_v: al,
@@ -221,6 +270,33 @@ impl ChannelGeometry {
                     }
                 }
             }
+            Self::Trapezoidal { cells } => {
+                for (index, c) in cells.iter().enumerate() {
+                    if !c.bottom_width_m.is_finite() || c.bottom_width_m <= 0.0 {
+                        return Err(ChannelError::input(format!(
+                            "bottom_width_m={}: supply a finite positive bottom width",
+                            c.bottom_width_m
+                        ))
+                        .at(index));
+                    }
+                    if !c.side_slope_h_per_v.is_finite() || c.side_slope_h_per_v < 0.0 {
+                        return Err(ChannelError::input(format!(
+                            "side_slope_h_per_v={}: supply a finite nonnegative bank slope",
+                            c.side_slope_h_per_v
+                        ))
+                        .at(index));
+                    }
+                    let max_area =
+                        (c.bottom_width_m + c.side_slope_h_per_v * c.maximum_depth_m) * c.maximum_depth_m;
+                    let max_vol = max_area * c.length_m;
+                    if !max_vol.is_finite() || max_vol <= 0.0 {
+                        return Err(ChannelError::input(format!(
+                            "max_volume={max_vol}: supply representable trapezoidal cell dimensions"
+                        ))
+                        .at(index));
+                    }
+                }
+            }
             Self::PrismaticTriangular {
                 left_bank_slope_h_per_v: left,
                 right_bank_slope_h_per_v: right,
@@ -250,6 +326,12 @@ impl ChannelGeometry {
             Self::PrismaticSurveyed { .. } => None,
             Self::Rectangular { cells } => {
                 Some((cells[index].width_m * c.length_m) * c.maximum_depth_m)
+            }
+            Self::Trapezoidal { cells } => {
+                let tc = &cells[index];
+                let area = (tc.bottom_width_m + tc.side_slope_h_per_v * c.maximum_depth_m)
+                    * c.maximum_depth_m;
+                Some(area * c.length_m)
             }
             Self::PrismaticTriangular {
                 left_bank_slope_h_per_v: l,

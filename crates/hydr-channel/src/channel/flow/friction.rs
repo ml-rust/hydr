@@ -47,7 +47,9 @@ where
         let perimeter = self.section_perimeter(&fields.depth)?;
         self.finite(&perimeter, "wetted perimeter")?;
         let radius = match &self.geometry {
-            TensorGeometry::Rectangular(_) => c.div(&fields.area, &perimeter)?,
+            TensorGeometry::Rectangular(_) | TensorGeometry::Trapezoidal(_) => {
+                c.div(&fields.area, &perimeter)?
+            }
             TensorGeometry::Triangular(_) | TensorGeometry::Surveyed(_) => {
                 let wet = c.gt(&fields.area, &zero)?;
                 let safe_perimeter = c.where_cond(&wet, &perimeter, &one)?;

@@ -103,6 +103,9 @@ where
     ) -> Result<Flux<R>, ChannelError> {
         let face_width = match &self.geometry {
             TensorGeometry::Rectangular(section) => &section.face_width,
+            TensorGeometry::Trapezoidal(geometry) => {
+                return self.trapezoidal_flux(geometry, fields, left_boundary, right_boundary);
+            }
             TensorGeometry::Triangular(geometry) => {
                 return self.triangular_flux(geometry, fields, left_boundary, right_boundary);
             }

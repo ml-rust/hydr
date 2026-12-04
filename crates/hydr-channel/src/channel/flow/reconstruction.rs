@@ -163,7 +163,7 @@ where
         Ok(c.cat(&refs, 0)?)
     }
 
-    fn exterior(
+    pub(super) fn exterior(
         &self,
         field: &Tensor<R>,
         boundary: &ChannelTensorBoundary<R>,
@@ -232,6 +232,11 @@ where
             }
             TensorGeometry::Triangular(geometry) => SpeedEntry {
                 speeds: self.triangular_speed(geometry, fields, left, right)?,
+                riemann: None,
+                frame: None,
+            },
+            TensorGeometry::Trapezoidal(geometry) => SpeedEntry {
+                speeds: self.trapezoidal_speed(geometry, fields, left, right)?,
                 riemann: None,
                 frame: None,
             },

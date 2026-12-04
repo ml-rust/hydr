@@ -313,6 +313,7 @@ where
                 ));
             }
             TensorGeometry::Rectangular(g) => g.width.narrow(0, index, 1)?,
+            TensorGeometry::Trapezoidal(g) => g.bottom_width.narrow(0, index, 1)?,
             TensorGeometry::Triangular(g) => g.coefficient.clone(),
         };
         let area = interior.area.narrow(0, endpoint, 1)?;

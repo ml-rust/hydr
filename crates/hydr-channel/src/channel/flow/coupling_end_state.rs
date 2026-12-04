@@ -67,6 +67,9 @@ where
             ChannelGeometry::Rectangular { cells } => {
                 (cells[cell].bed_elevation_m, cells[cell].width_m, false)
             }
+            ChannelGeometry::Trapezoidal { cells } => {
+                (cells[cell].bed_elevation_m, cells[cell].bottom_width_m, false)
+            }
             ChannelGeometry::PrismaticSurveyed { profile, .. } => {
                 let width = surveyed_rectangle_width(profile).ok_or_else(|| {
                     ChannelError::input(

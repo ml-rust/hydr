@@ -39,6 +39,10 @@ where
                     .iter()
                     .map(|cell| cell.id.as_str())
                     .collect::<Vec<_>>(),
+                ChannelGeometry::Trapezoidal { cells } => cells
+                    .iter()
+                    .map(|cell| cell.id.as_str())
+                    .collect::<Vec<_>>(),
                 ChannelGeometry::PrismaticTriangular { cells, .. } => cells
                     .iter()
                     .map(|cell| cell.id.as_str())

@@ -46,6 +46,7 @@ mod surveyed_residuals;
 mod surveyed_transport;
 mod surveyed_update;
 mod transport;
+mod trapezoidal;
 mod triangle_reconstruction;
 mod triangular;
 
@@ -58,7 +59,7 @@ pub use config::{ChannelConfig, ChannelTriangularReconstruction};
 pub use definition::{
     ChannelBoundary, ChannelEnd, ChannelForcingInterval, ChannelGeometry, ChannelInitialState,
     ChannelLateralBinding, ChannelLateralDirection, ChannelLateralInput, ChannelReachDefinition,
-    RectangularChannelCell, TriangularChannelCell,
+    RectangularChannelCell, TrapezoidalChannelCell, TriangularChannelCell,
 };
 pub use engine::{ChannelReach, ChannelStep};
 pub use error::ChannelError;

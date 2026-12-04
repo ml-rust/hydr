@@ -32,6 +32,10 @@ pub(super) fn channel_cells(definition: &ChannelReachDefinition) -> Vec<(&str, f
             .iter()
             .map(|cell| (cell.id.as_str(), cell.bed_elevation_m))
             .collect(),
+        ChannelGeometry::Trapezoidal { cells } => cells
+            .iter()
+            .map(|cell| (cell.id.as_str(), cell.bed_elevation_m))
+            .collect(),
         ChannelGeometry::PrismaticTriangular {
             bed_elevation_m,
             cells,
