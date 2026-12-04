@@ -50,8 +50,7 @@ impl SubsurfaceBaseflow {
     /// Rejects out-of-range parameters, mismatched mask/storage lengths, or nonfinite/negative storage.
     pub fn new(domain: &Domain, config: BaseflowConfig) -> Result<Self, EngineError> {
         let cell_count = domain.grid().cell_count();
-        if !config.recharge_fraction.is_finite()
-            || !(0.0..=1.0).contains(&config.recharge_fraction)
+        if !config.recharge_fraction.is_finite() || !(0.0..=1.0).contains(&config.recharge_fraction)
         {
             return Err(EngineError::rejected(
                 "baseflow",
@@ -104,13 +103,17 @@ impl SubsurfaceBaseflow {
                     if !value.is_finite() || value < 0.0 {
                         return Err(EngineError::rejected(
                             "baseflow",
-                            format!("cell={cell}, initial_storage_m={value}: supply finite nonnegative storage"),
+                            format!(
+                                "cell={cell}, initial_storage_m={value}: supply finite nonnegative storage"
+                            ),
                         ));
                     }
                     if !active[cell] && value != 0.0 {
                         return Err(EngineError::rejected(
                             "baseflow",
-                            format!("cell={cell}: inactive cells require zero initial baseflow storage"),
+                            format!(
+                                "cell={cell}: inactive cells require zero initial baseflow storage"
+                            ),
                         ));
                     }
                 }
@@ -379,12 +382,9 @@ mod tests {
             exfiltration_mask: vec![false, false, false, false, true],
             initial_storage_m: None,
         };
-        let mut solver = Solver::<CpuRuntime>::new(
-            CpuClient::new(CpuDevice::new()),
-            setup,
-            initial,
-        )?
-        .with_baseflow(bf_config)?;
+        let mut solver =
+            Solver::<CpuRuntime>::new(CpuClient::new(CpuDevice::new()), setup, initial)?
+                .with_baseflow(bf_config)?;
 
         solver.advance_to(1200.0, 10_000)?;
         let ledger = solver.ledger();
@@ -445,12 +445,9 @@ mod tests {
             exfiltration_mask: vec![false, false, false, false, true],
             initial_storage_m: None,
         };
-        let mut solver = Solver::<CpuRuntime>::new(
-            CpuClient::new(CpuDevice::new()),
-            setup,
-            initial,
-        )?
-        .with_baseflow(bf_config)?;
+        let mut solver =
+            Solver::<CpuRuntime>::new(CpuClient::new(CpuDevice::new()), setup, initial)?
+                .with_baseflow(bf_config)?;
 
         solver.advance_to(3600.0, 20_000)?;
         let flow = solver.state()?;
@@ -469,8 +466,8 @@ mod tests {
             flow.cells()[4].h
         );
         let step = solver.last_step()?.ok_or("step expected")?;
-        for cell in 0..4 {
-            assert_eq!(step.sources[cell].baseflow_inflow_depth_m, 0.0);
+        for source in step.sources.iter().take(4) {
+            assert_eq!(source.baseflow_inflow_depth_m, 0.0);
         }
         assert!(step.sources[4].baseflow_inflow_depth_m > 0.0);
         Ok(())
@@ -491,12 +488,9 @@ mod tests {
             exfiltration_mask: vec![false, false, false, false, true],
             initial_storage_m: None,
         };
-        let mut solver = Solver::<CpuRuntime>::new(
-            CpuClient::new(CpuDevice::new()),
-            setup,
-            initial,
-        )?
-        .with_baseflow(bf_config)?;
+        let mut solver =
+            Solver::<CpuRuntime>::new(CpuClient::new(CpuDevice::new()), setup, initial)?
+                .with_baseflow(bf_config)?;
 
         solver.advance_to(600.0, 5_000)?;
         assert_eq!(solver.ledger().baseflow_in_m3, 0.0);

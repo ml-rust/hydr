@@ -132,15 +132,15 @@ where
             };
             let interval_s = aq.step_interval_s();
             let (elapsed, acc_infil, acc_pet) = if interval_s > 0.0 {
-                let mut acc = self
-                    .accepted
-                    .gw_pending
-                    .clone()
-                    .unwrap_or_else(|| GroundwaterPending {
-                        elapsed_s: 0.0,
-                        infiltration_m: vec![0.0; infil.len()],
-                        pet_remaining_m: vec![0.0; infil.len()],
-                    });
+                let mut acc =
+                    self.accepted
+                        .gw_pending
+                        .clone()
+                        .unwrap_or_else(|| GroundwaterPending {
+                            elapsed_s: 0.0,
+                            infiltration_m: vec![0.0; infil.len()],
+                            pet_remaining_m: vec![0.0; infil.len()],
+                        });
                 acc.elapsed_s += dt;
                 for i in 0..infil.len() {
                     acc.infiltration_m[i] += infil[i];

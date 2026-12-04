@@ -278,9 +278,8 @@ where
             self.accepted.baseflow_storage = Some(Arc::new(aq.initial_storage_m().to_vec()));
         }
         if self.accepted.root_zone_storage.is_none() {
-            self.accepted.root_zone_storage = aq
-                .initial_root_zone_m()
-                .map(|v| Arc::new(v.to_vec()));
+            self.accepted.root_zone_storage =
+                aq.initial_root_zone_m().map(|v| Arc::new(v.to_vec()));
         }
         self.groundwater = Some(Arc::new(aq));
         Ok(self)
@@ -300,9 +299,12 @@ where
 
     /// Returns accepted per-cell root-zone moisture storage in metres, if configured.
     pub fn root_zone_storage(&self) -> Option<&[f64]> {
-        self.groundwater
-            .as_ref()
-            .and(self.accepted.root_zone_storage.as_deref().map(Vec::as_slice))
+        self.groundwater.as_ref().and(
+            self.accepted
+                .root_zone_storage
+                .as_deref()
+                .map(Vec::as_slice),
+        )
     }
 
     /// Returns accumulated per-cell infiltration (`m`) awaiting the next multirate groundwater step, if any.

@@ -81,6 +81,7 @@ pub struct RiverAquiferSnapshotData {
 /// Evaluates raw (unclamped-by-shared-cell) conductance exchange for one river-aquifer link.
 ///
 /// Positive return volume flows from aquifer to river; negative flows from river to aquifer.
+#[allow(clippy::too_many_arguments)]
 pub fn link_exchange_volume_m3(
     riverbed_elevation_m: f64,
     conductance_m2_per_s: f64,
@@ -183,7 +184,10 @@ impl RiverAquiferCoupler {
             {
                 return Err(EngineError::rejected(
                     "river_groundwater",
-                    format!("link[{idx}] ({}) has invalid riverbed or conductance", link.id),
+                    format!(
+                        "link[{idx}] ({}) has invalid riverbed or conductance",
+                        link.id
+                    ),
                 ));
             }
         }
@@ -287,13 +291,16 @@ impl RiverAquiferCoupler {
             if !stage.is_finite() || !avail_r.is_finite() || avail_r < 0.0 {
                 return Err(EngineError::rejected(
                     "river_groundwater",
-                    format!("link[{i}] ({}) has nonfinite stage or negative river volume", link.id),
+                    format!(
+                        "link[{i}] ({}) has nonfinite stage or negative river volume",
+                        link.id
+                    ),
                 ));
             }
             let c = link.aquifer_cell;
             let aq_avail = self.aquifer_storage_m[c] * self.cell_area_m2;
-            let aq_cap_rem =
-                (self.aquifer_capacity_m[c] - self.aquifer_storage_m[c]).max(0.0) * self.cell_area_m2;
+            let aq_cap_rem = (self.aquifer_capacity_m[c] - self.aquifer_storage_m[c]).max(0.0)
+                * self.cell_area_m2;
             let (regime, gw_to_r, r_to_gw) = link_exchange_volume_m3(
                 link.riverbed_elevation_m,
                 link.conductance_m2_per_s,
@@ -445,7 +452,12 @@ mod tests {
             riverbed_elevation_m: riverbed_m,
             conductance_m2_per_s: conductance,
         };
-        Ok(RiverAquiferCoupler::new(aq, 10_000.0, vec![cap_m], vec![link])?)
+        Ok(RiverAquiferCoupler::new(
+            aq,
+            10_000.0,
+            vec![cap_m],
+            vec![link],
+        )?)
     }
 
     #[test]

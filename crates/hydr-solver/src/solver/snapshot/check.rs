@@ -212,7 +212,11 @@ where
                         .as_ref()
                         .map(|aq| aq.initial_storage_m().to_vec())
                 })
-                .or_else(|| self.baseflow.as_ref().map(|bf| bf.initial_storage_m().to_vec()))
+                .or_else(|| {
+                    self.baseflow
+                        .as_ref()
+                        .map(|bf| bf.initial_storage_m().to_vec())
+                })
                 .map(Arc::new),
             root_zone_storage: data
                 .root_zone_storage_m

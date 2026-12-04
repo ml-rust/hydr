@@ -136,8 +136,7 @@ impl UnconfinedAquifer {
         let active = domain.active().to_vec();
         let surface_bed_m = domain.bed().to_vec();
 
-        if !config.recharge_fraction.is_finite()
-            || !(0.0..=1.0).contains(&config.recharge_fraction)
+        if !config.recharge_fraction.is_finite() || !(0.0..=1.0).contains(&config.recharge_fraction)
         {
             return Err(EngineError::rejected(
                 "groundwater",
@@ -154,7 +153,10 @@ impl UnconfinedAquifer {
                 "hydraulic_conductivity_m_per_s",
                 config.hydraulic_conductivity_m_per_s.len(),
             ),
-            ("surface_leakance_per_s", config.surface_leakance_per_s.len()),
+            (
+                "surface_leakance_per_s",
+                config.surface_leakance_per_s.len(),
+            ),
         ] {
             if len != cell_count {
                 return Err(EngineError::rejected(
@@ -174,7 +176,9 @@ impl UnconfinedAquifer {
             if !zb.is_finite() || zb >= zs {
                 return Err(EngineError::rejected(
                     "groundwater",
-                    format!("cell={i}, aquifer_bottom_m={zb}, bed={zs}: require aquifer_bottom_m < bed"),
+                    format!(
+                        "cell={i}, aquifer_bottom_m={zb}, bed={zs}: require aquifer_bottom_m < bed"
+                    ),
                 ));
             }
             thickness_m[i] = zs - zb;
@@ -189,14 +193,18 @@ impl UnconfinedAquifer {
             if !k.is_finite() || k < 0.0 {
                 return Err(EngineError::rejected(
                     "groundwater",
-                    format!("cell={i}, hydraulic_conductivity_m_per_s={k}: supply finite nonnegative value"),
+                    format!(
+                        "cell={i}, hydraulic_conductivity_m_per_s={k}: supply finite nonnegative value"
+                    ),
                 ));
             }
             let leak = config.surface_leakance_per_s[i];
             if !leak.is_finite() || leak < 0.0 {
                 return Err(EngineError::rejected(
                     "groundwater",
-                    format!("cell={i}, surface_leakance_per_s={leak}: supply finite nonnegative value"),
+                    format!(
+                        "cell={i}, surface_leakance_per_s={leak}: supply finite nonnegative value"
+                    ),
                 ));
             }
         }
@@ -206,7 +214,10 @@ impl UnconfinedAquifer {
                 if ch.len() != cell_count {
                     return Err(EngineError::rejected(
                         "groundwater",
-                        format!("constant_head_m len {} != cell_count {cell_count}", ch.len()),
+                        format!(
+                            "constant_head_m len {} != cell_count {cell_count}",
+                            ch.len()
+                        ),
                     ));
                 }
                 for (i, &opt) in ch.iter().enumerate() {
@@ -254,7 +265,9 @@ impl UnconfinedAquifer {
                     if !h.is_finite() || h < zb {
                         return Err(EngineError::rejected(
                             "groundwater",
-                            format!("cell={i}, initial_head_m={h}, bottom={zb}: require head >= bottom"),
+                            format!(
+                                "cell={i}, initial_head_m={h}, bottom={zb}: require head >= bottom"
+                            ),
                         ));
                     }
                     initial_storage_m[i] = config.specific_yield[i] * (h - zb);
@@ -386,19 +399,25 @@ impl UnconfinedAquifer {
                     if !fc.is_finite() || fc <= 0.0 || fc > por {
                         return Err(EngineError::rejected(
                             "root_zone",
-                            format!("cell={i}, field_capacity={fc}, porosity={por}: require 0 < fc <= porosity"),
+                            format!(
+                                "cell={i}, field_capacity={fc}, porosity={por}: require 0 < fc <= porosity"
+                            ),
                         ));
                     }
                     if !wp.is_finite() || wp < 0.0 || wp >= fc {
                         return Err(EngineError::rejected(
                             "root_zone",
-                            format!("cell={i}, wilting_point={wp}, field_capacity={fc}: require 0 <= wp < fc"),
+                            format!(
+                                "cell={i}, wilting_point={wp}, field_capacity={fc}: require 0 <= wp < fc"
+                            ),
                         ));
                     }
                     if !kv.is_finite() || kv < 0.0 {
                         return Err(EngineError::rejected(
                             "root_zone",
-                            format!("cell={i}, percolation_k_m_per_s={kv}: require finite nonnegative conductivity"),
+                            format!(
+                                "cell={i}, percolation_k_m_per_s={kv}: require finite nonnegative conductivity"
+                            ),
                         ));
                     }
                     let s_max = por * d;
@@ -411,7 +430,9 @@ impl UnconfinedAquifer {
                     if !init_m.is_finite() || init_m < 0.0 || init_m > s_max + 1e-12 {
                         return Err(EngineError::rejected(
                             "root_zone",
-                            format!("cell={i}, initial_moisture_m={init_m}, max={s_max}: require 0 <= moisture <= max"),
+                            format!(
+                                "cell={i}, initial_moisture_m={init_m}, max={s_max}: require 0 <= moisture <= max"
+                            ),
                         ));
                     }
                     max_storage_m[i] = s_max;
@@ -1191,7 +1212,10 @@ mod tests {
         // 120 dry days at 5 mm/day PET depletes exponentially toward wilting point 0.12 without crossing it.
         for _ in 0..120 {
             let out = aq.step_coupled(&s_gw0, Some(&s_rz), &[0.0], &[0.005], &[0.0], 86_400.0);
-            assert_eq!(out.next_storage_m, s_gw0, "no percolation below field capacity");
+            assert_eq!(
+                out.next_storage_m, s_gw0,
+                "no percolation below field capacity"
+            );
             s_rz = out.next_root_zone_m.ok_or("root zone")?;
             total_et_m += out.root_zone_et_volume_m3 / (100.0 * 100.0);
         }
@@ -1243,10 +1267,20 @@ mod tests {
         assert_eq!(small.next_storage_m[0], s_gw0[0]);
 
         // Large monsoon storm (120 mm infiltration): pushes moisture to 0.36 > fc=0.30 -> percolates to GW!
-        let big = aq.step_coupled(&small.next_storage_m, Some(&s_rz1), &[0.12], &[0.0], &[0.0], 3600.0);
+        let big = aq.step_coupled(
+            &small.next_storage_m,
+            Some(&s_rz1),
+            &[0.12],
+            &[0.0],
+            &[0.0],
+            3600.0,
+        );
         let s_rz2 = big.next_root_zone_m.ok_or("root zone")?;
         let recharged = big.next_storage_m[0] - s_gw0[0];
-        assert!(recharged > 0.005, "excess above field capacity must recharge GW, got {recharged}");
+        assert!(
+            recharged > 0.005,
+            "excess above field capacity must recharge GW, got {recharged}"
+        );
         assert!(
             ((s_rz2[0] + recharged) - 0.36).abs() < 1e-12,
             "root zone + recharge mass conservation failed"
@@ -1343,12 +1377,7 @@ mod tests {
             .iter()
             .sum::<f64>()
             * area;
-        let init_rz_m3: f64 = solver
-            .root_zone_storage()
-            .ok_or("rz")?
-            .iter()
-            .sum::<f64>()
-            * area;
+        let init_rz_m3: f64 = solver.root_zone_storage().ok_or("rz")?.iter().sum::<f64>() * area;
 
         solver.advance_to(1800.0, 20_000)?;
 
@@ -1359,16 +1388,19 @@ mod tests {
             .iter()
             .sum::<f64>()
             * area;
-        let end_rz_m3: f64 = solver
-            .root_zone_storage()
-            .ok_or("rz")?
-            .iter()
-            .sum::<f64>()
-            * area;
-        assert!(ledger.root_zone_et_m3 > 0.0, "root zone ET must deplete soil moisture");
-        assert!(ledger.baseflow_in_m3 > 0.0, "valley must receive groundwater discharge");
-        let total_accounted =
-            ledger.storage + (end_rz_m3 - init_rz_m3) + (end_gw_m3 - init_gw_m3) + ledger.root_zone_et_m3;
+        let end_rz_m3: f64 = solver.root_zone_storage().ok_or("rz")?.iter().sum::<f64>() * area;
+        assert!(
+            ledger.root_zone_et_m3 > 0.0,
+            "root zone ET must deplete soil moisture"
+        );
+        assert!(
+            ledger.baseflow_in_m3 > 0.0,
+            "valley must receive groundwater discharge"
+        );
+        let total_accounted = ledger.storage
+            + (end_rz_m3 - init_rz_m3)
+            + (end_gw_m3 - init_gw_m3)
+            + ledger.root_zone_et_m3;
         let expected = ledger.rain - ledger.evaporation + ledger.water_adjustment;
         assert!(
             (total_accounted - expected).abs() < 1e-6 * expected.max(1.0),
@@ -1388,7 +1420,8 @@ mod tests {
     }
 
     #[test]
-    fn power_law_percolation_suppresses_partial_saturation_and_respects_lower_capacity() -> TestResult {
+    fn power_law_percolation_suppresses_partial_saturation_and_respects_lower_capacity()
+    -> TestResult {
         let domain = flat_domain(1, 1, 100.0, 10.0)?;
         let make_aq = |exp: f64, init_head: f64| -> TestResult<UnconfinedAquifer> {
             Ok(UnconfinedAquifer::new(
@@ -1419,9 +1452,39 @@ mod tests {
         let aq1 = make_aq(1.0, 5.0)?;
         let aq2 = make_aq(2.0, 5.0)?;
         let aq3 = make_aq(3.0, 5.0)?;
-        let p1 = aq1.step_coupled(aq1.initial_storage_m(), aq1.initial_root_zone_m(), &[0.0], &[0.0], &[0.0], 100.0).next_storage_m[0] - aq1.initial_storage_m()[0];
-        let p2 = aq2.step_coupled(aq2.initial_storage_m(), aq2.initial_root_zone_m(), &[0.0], &[0.0], &[0.0], 100.0).next_storage_m[0] - aq2.initial_storage_m()[0];
-        let p3 = aq3.step_coupled(aq3.initial_storage_m(), aq3.initial_root_zone_m(), &[0.0], &[0.0], &[0.0], 100.0).next_storage_m[0] - aq3.initial_storage_m()[0];
+        let p1 = aq1
+            .step_coupled(
+                aq1.initial_storage_m(),
+                aq1.initial_root_zone_m(),
+                &[0.0],
+                &[0.0],
+                &[0.0],
+                100.0,
+            )
+            .next_storage_m[0]
+            - aq1.initial_storage_m()[0];
+        let p2 = aq2
+            .step_coupled(
+                aq2.initial_storage_m(),
+                aq2.initial_root_zone_m(),
+                &[0.0],
+                &[0.0],
+                &[0.0],
+                100.0,
+            )
+            .next_storage_m[0]
+            - aq2.initial_storage_m()[0];
+        let p3 = aq3
+            .step_coupled(
+                aq3.initial_storage_m(),
+                aq3.initial_root_zone_m(),
+                &[0.0],
+                &[0.0],
+                &[0.0],
+                100.0,
+            )
+            .next_storage_m[0]
+            - aq3.initial_storage_m()[0];
         // At S_e = 0.5: n=2 is 0.5x of n=1 (25% of K_v), n=3 is 0.25x of n=1 (12.5% of K_v).
         assert!(((p2 / p1) - 0.5).abs() < 1e-12, "ratio p2/p1={}", p2 / p1);
         assert!(((p3 / p1) - 0.25).abs() < 1e-12, "ratio p3/p1={}", p3 / p1);
@@ -1466,10 +1529,17 @@ mod tests {
         // Water table 5 m vs 50 m below riverbed z_s = 0.0 m: disconnected leakage must be identical!
         let shallow_disc = make_aq(-5.0)?;
         let deep_disc = make_aq(-50.0)?;
-        let l1 = shallow_disc.step(shallow_disc.initial_storage_m(), &[0.0], &[1.0], 600.0).infiltrated_from_surface_m[0];
-        let l2 = deep_disc.step(deep_disc.initial_storage_m(), &[0.0], &[1.0], 600.0).infiltrated_from_surface_m[0];
+        let l1 = shallow_disc
+            .step(shallow_disc.initial_storage_m(), &[0.0], &[1.0], 600.0)
+            .infiltrated_from_surface_m[0];
+        let l2 = deep_disc
+            .step(deep_disc.initial_storage_m(), &[0.0], &[1.0], 600.0)
+            .infiltrated_from_surface_m[0];
         assert!(l1 > 0.0, "disconnected losing river must still seep");
-        assert!((l1 - l2).abs() < 1e-12, "disconnected leakage must not grow with depth: l1={l1}, l2={l2}");
+        assert!(
+            (l1 - l2).abs() < 1e-12,
+            "disconnected leakage must not grow with depth: l1={l1}, l2={l2}"
+        );
         Ok(())
     }
 
@@ -1554,18 +1624,31 @@ mod tests {
             let mut solver =
                 Solver::<CpuRuntime>::new(CpuClient::new(CpuDevice::new()), setup, initial)?
                     .with_groundwater(gw_cfg)?;
-            let init_gw: f64 = solver.groundwater_storage().ok_or("gw")?.iter().sum::<f64>() * area;
+            let init_gw: f64 = solver
+                .groundwater_storage()
+                .ok_or("gw")?
+                .iter()
+                .sum::<f64>()
+                * area;
             let init_rz: f64 = solver.root_zone_storage().ok_or("rz")?.iter().sum::<f64>() * area;
             solver.advance_to(1800.0, 20_000)?;
             let ledger = solver.ledger();
-            let end_gw: f64 = solver.groundwater_storage().ok_or("gw")?.iter().sum::<f64>() * area;
+            let end_gw: f64 = solver
+                .groundwater_storage()
+                .ok_or("gw")?
+                .iter()
+                .sum::<f64>()
+                * area;
             let end_rz: f64 = solver.root_zone_storage().ok_or("rz")?.iter().sum::<f64>() * area;
             let pending_infil: f64 = solver
                 .pending_groundwater_infiltration()
                 .map(|v| v.iter().sum::<f64>() * area)
                 .unwrap_or(0.0);
-            let total_accounted =
-                ledger.storage + (end_rz - init_rz) + (end_gw - init_gw) + ledger.root_zone_et_m3 + pending_infil;
+            let total_accounted = ledger.storage
+                + (end_rz - init_rz)
+                + (end_gw - init_gw)
+                + ledger.root_zone_et_m3
+                + pending_infil;
             let expected = ledger.rain - ledger.evaporation + ledger.water_adjustment;
             let mass_err = (total_accounted - expected).abs();
             let heads = solver.groundwater_head().ok_or("head")?;
@@ -1576,15 +1659,43 @@ mod tests {
         let (h_60, d_60, err_60) = run(60.0)?;
         let (h_300, d_300, err_300) = run(300.0)?;
         assert!(err_ref < 1e-6 && err_60 < 1e-6 && err_300 < 1e-6);
-        let head_err_60 = h_ref.iter().zip(&h_60).map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
-        let head_err_300 = h_ref.iter().zip(&h_300).map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
-        let depth_err_60 = d_ref.iter().zip(&d_60).map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
-        let depth_err_300 = d_ref.iter().zip(&d_300).map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
+        let head_err_60 = h_ref
+            .iter()
+            .zip(&h_60)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        let head_err_300 = h_ref
+            .iter()
+            .zip(&h_300)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        let depth_err_60 = d_ref
+            .iter()
+            .zip(&d_60)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        let depth_err_300 = d_ref
+            .iter()
+            .zip(&d_300)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
         assert!(head_err_60 < 5e-3, "60s head err too large: {head_err_60}");
-        assert!(head_err_300 < 2e-2, "300s head err too large: {head_err_300}");
-        assert!(depth_err_60 < 5e-3, "60s depth err too large: {depth_err_60}");
-        assert!(depth_err_300 < 2e-2, "300s depth err too large: {depth_err_300}");
-        assert!(head_err_60 <= head_err_300 + 1e-6, "finer multirate interval must not worsen head error");
+        assert!(
+            head_err_300 < 2e-2,
+            "300s head err too large: {head_err_300}"
+        );
+        assert!(
+            depth_err_60 < 5e-3,
+            "60s depth err too large: {depth_err_60}"
+        );
+        assert!(
+            depth_err_300 < 2e-2,
+            "300s depth err too large: {depth_err_300}"
+        );
+        assert!(
+            head_err_60 <= head_err_300 + 1e-6,
+            "finer multirate interval must not worsen head error"
+        );
         Ok(())
     }
 
@@ -1627,7 +1738,11 @@ mod tests {
         let (heads, rz) = aq.spin_up(&infil, &pet, 86_400.0)?;
         let rz = rz.ok_or("root zone expected")?;
         // Valley head must rise closer to the surface than initial 0.0 m without exceeding bed + small seepage head.
-        assert!(heads[4] > 0.5 && heads[4] <= 2.1, "valley head={}", heads[4]);
+        assert!(
+            heads[4] > 0.5 && heads[4] <= 2.1,
+            "valley head={}",
+            heads[4]
+        );
         // Hillslope water table must stay monotonically above valley and below ground surface.
         assert!(heads.windows(2).all(|w| w[0] > w[1]));
         assert!(rz.iter().all(|&m| (0.12..=0.45).contains(&m)));
