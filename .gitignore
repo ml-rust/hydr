@@ -7,7 +7,7 @@
 /.ci-dependencies/
 
 # Agent session state and scratch
-/.agents/prep/
+/.agents/
 /.codex/prep/
 /.claude/prep/
 /tmp-artifacts/
