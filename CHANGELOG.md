@@ -9,6 +9,24 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+### Breaking
+
+- `numr`, `solvr`: Upgrades `numr` to `1.0` and `solvr` to `0.6`. Update downstream dependencies to `numr 1.0` and `solvr 0.6`.
+
+### Added
+
+- `hydr::channel`: Adds trapezoidal open-channel geometry (`ChannelGeometry::Trapezoidal`, `TrapezoidalChannelCell`) supporting `Wall`, `Exterior`, and vertical-bank `FluxPort` endpoints and lateral bank-link coupling. Construct reaches with `ChannelReach::new`.
+- `hydr::solver`: Adds subgrid terrain storage-elevation, wet-fraction, and face-conveyance tables (`SubgridTerrain`, `SubgridCellCurve`, `SubgridFaceCurve`) with optional incised sub-pixel channels for coarse 2D grids. Attach tables via `Solver::with_subgrid_terrain`.
+- `hydr::solver`: Adds opt-in D8-routed 2D subsurface baseflow exfiltration (`BaseflowConfig`, `SubsurfaceBaseflow`). Attach baseflow via `Solver::with_baseflow`.
+- `hydr::solver`: Adds opt-in 2D unconfined Darcy groundwater (`GroundwaterConfig`, `RootZoneConfig`, `UnconfinedAquifer`) with optional root-zone ET and independent subsurface spin-up (`UnconfinedAquifer::spin_up`). Attach groundwater via `Solver::with_groundwater` or call `spin_up` on `UnconfinedAquifer` before surface-groundwater coupling.
+- `hydr::coupling`: Adds conservative bidirectional exchange between river reaches and unconfined aquifers via `RiverAquiferCoupler`. Construct a coupler with `RiverAquiferCoupler::new`.
+
+### Fixed
+
+- `hydr::coupling`: Zeros sub-nanolitre grazing weir exchange volumes before transfer aggregation. No action required.
+
 ## [0.3.1] - 2026-11-26
 
 ### Fixed
