@@ -1,43 +1,69 @@
-//! Link-node 1D dynamic-wave Preissmann-slot pressurized-pipe solver engine.
+//! Link-node 1D dynamic-wave Preissmann-slot pressurized-pipe and open-channel solver engine.
 
 use super::super::DrainageError;
+use super::inp_parser::parse_swmm_inp;
 use super::network::{
     NATIVE_PIPE_CONTRACT_VERSION, NATIVE_PIPE_SNAPSHOT_SCHEMA, NativePipeConduitState,
-    NativePipeLedger, NativePipeNetworkSpec, NativePipeNodeState, NativePipeSnapshotData,
-    NativePipeState, PipeNodeKind, PipeOutfallBoundary,
+    NativePipeLedger, NativePipeNetworkSpec, NativePipeNodeState, NativePipeOrificeState,
+    NativePipeSnapshotData, NativePipeState, NativePipeWeirState, PipeNodeKind,
+    PipeOutfallBoundary,
 };
+use super::structures::{evaluate_orifice_flow, evaluate_weir_flow};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
-struct ResolvedConduit {
+struct ResolvedLink {
     from: usize,
     to: usize,
 }
 
-/// Pure-Rust 1D dynamic-wave Preissmann-slot pressurized-pipe drainage network solver.
+/// Pure-Rust 1D dynamic-wave pressurized-pipe, open-channel, and control-structure drainage solver.
 #[derive(Clone, Debug)]
 pub struct NativePipeNetwork {
     spec: NativePipeNetworkSpec,
     node_index: BTreeMap<String, usize>,
     conduit_index: BTreeMap<String, usize>,
-    resolved: Vec<ResolvedConduit>,
+    weir_index: BTreeMap<String, usize>,
+    orifice_index: BTreeMap<String, usize>,
+    resolved_conduits: Vec<ResolvedLink>,
+    resolved_weirs: Vec<ResolvedLink>,
+    resolved_orifices: Vec<ResolvedLink>,
+    inflow_nodes: Vec<usize>,
     node_crown_m: Vec<f64>,
     time_s: f64,
     node_depths_m: Vec<f64>,
     conduit_flows: Vec<f64>,
     conduit_settings: Vec<f64>,
+    weir_flows: Vec<f64>,
+    weir_settings: Vec<f64>,
+    orifice_flows: Vec<f64>,
+    orifice_settings: Vec<f64>,
     node_flooding_rate: Vec<f64>,
     ledger: NativePipeLedger,
 }
 
+/// Type alias for the pure-Rust native drainage model.
+pub type NativeDrainageModel = NativePipeNetwork;
+
 impl NativePipeNetwork {
-    /// Constructs and validates a pure-Rust pressurized-pipe drainage network.
+    /// Constructs and validates a pure-Rust pressurized-pipe and open-channel drainage network.
     pub fn new(spec: NativePipeNetworkSpec) -> Result<Self, DrainageError> {
-        let (node_index, conduit_index, links, node_crown_m) = spec.validate_topology()?;
+        let topo = spec.validate_topology()?;
         let node_depths_m: Vec<f64> = spec.nodes.iter().map(|n| n.initial_depth_m).collect();
-        let resolved: Vec<ResolvedConduit> = links
+        let resolved_conduits: Vec<ResolvedLink> = topo
+            .conduit_links
             .into_iter()
-            .map(|(from, to)| ResolvedConduit { from, to })
+            .map(|(from, to)| ResolvedLink { from, to })
+            .collect();
+        let resolved_weirs: Vec<ResolvedLink> = topo
+            .weir_links
+            .into_iter()
+            .map(|(from, to)| ResolvedLink { from, to })
+            .collect();
+        let resolved_orifices: Vec<ResolvedLink> = topo
+            .orifice_links
+            .into_iter()
+            .map(|(from, to)| ResolvedLink { from, to })
             .collect();
         let conduit_flows: Vec<f64> = spec
             .conduits
@@ -45,18 +71,31 @@ impl NativePipeNetwork {
             .map(|c| c.initial_flow_m3_per_s)
             .collect();
         let conduit_settings = vec![1.0; spec.conduits.len()];
+        let weir_flows = vec![0.0; spec.weirs.len()];
+        let weir_settings = vec![1.0; spec.weirs.len()];
+        let orifice_flows = vec![0.0; spec.orifices.len()];
+        let orifice_settings = vec![1.0; spec.orifices.len()];
 
         let n_nodes = spec.nodes.len();
         let mut net = Self {
             spec,
-            node_index,
-            conduit_index,
-            resolved,
-            node_crown_m,
+            node_index: topo.node_index,
+            conduit_index: topo.conduit_index,
+            weir_index: topo.weir_index,
+            orifice_index: topo.orifice_index,
+            resolved_conduits,
+            resolved_weirs,
+            resolved_orifices,
+            inflow_nodes: topo.inflow_nodes,
+            node_crown_m: topo.node_crown_m,
             time_s: 0.0,
             node_depths_m,
             conduit_flows,
             conduit_settings,
+            weir_flows,
+            weir_settings,
+            orifice_flows,
+            orifice_settings,
             node_flooding_rate: vec![0.0; n_nodes],
             ledger: NativePipeLedger {
                 initial_storage_m3: 0.0,
@@ -71,6 +110,12 @@ impl NativePipeNetwork {
         net.ledger.initial_storage_m3 = init_vol;
         net.ledger.final_storage_m3 = init_vol;
         Ok(net)
+    }
+
+    /// Parses an SI-unit `.inp` network string and constructs a runnable pure-Rust solver.
+    pub fn from_inp_str(src: &str) -> Result<Self, DrainageError> {
+        let spec = parse_swmm_inp(src)?;
+        Self::new(spec)
     }
 
     /// Network specification.
@@ -91,6 +136,16 @@ impl NativePipeNetwork {
     /// Looks up a conduit index by identifier.
     pub fn conduit_index(&self, id: &str) -> Option<usize> {
         self.conduit_index.get(id).copied()
+    }
+
+    /// Looks up a weir index by identifier.
+    pub fn weir_index(&self, id: &str) -> Option<usize> {
+        self.weir_index.get(id).copied()
+    }
+
+    /// Looks up an orifice index by identifier.
+    pub fn orifice_index(&self, id: &str) -> Option<usize> {
+        self.orifice_index.get(id).copied()
     }
 
     /// Projects the current live hydraulic state in SI units.
@@ -120,7 +175,7 @@ impl NativePipeNetwork {
             .iter()
             .enumerate()
             .map(|(k, c)| {
-                let r = &self.resolved[k];
+                let r = &self.resolved_conduits[k];
                 let y_mid = self.conduit_mid_depth(k, r);
                 let hyd = c
                     .section
@@ -134,23 +189,96 @@ impl NativePipeNetwork {
                 }
             })
             .collect();
+        let weirs = self
+            .spec
+            .weirs
+            .iter()
+            .enumerate()
+            .map(|(k, w)| {
+                let r = &self.resolved_weirs[k];
+                let h_from = self.spec.nodes[r.from].invert_m + self.node_depths_m[r.from];
+                let h_to = self.spec.nodes[r.to].invert_m + self.node_depths_m[r.to];
+                let eval = evaluate_weir_flow(
+                    w,
+                    self.spec.nodes[r.from].invert_m,
+                    h_from,
+                    h_to,
+                    self.weir_settings[k],
+                );
+                NativePipeWeirState {
+                    id: w.id.clone(),
+                    flow_m3_per_s: self.weir_flows[k],
+                    head_over_crest_m: eval.head_over_crest_m,
+                    setting: self.weir_settings[k],
+                    submerged: eval.submerged,
+                }
+            })
+            .collect();
+        let orifices = self
+            .spec
+            .orifices
+            .iter()
+            .enumerate()
+            .map(|(k, o)| {
+                let r = &self.resolved_orifices[k];
+                let h_from = self.spec.nodes[r.from].invert_m + self.node_depths_m[r.from];
+                let h_to = self.spec.nodes[r.to].invert_m + self.node_depths_m[r.to];
+                let eval = evaluate_orifice_flow(
+                    o,
+                    self.spec.nodes[r.from].invert_m,
+                    h_from,
+                    h_to,
+                    self.orifice_settings[k],
+                    cfg.gravity,
+                );
+                NativePipeOrificeState {
+                    id: o.id.clone(),
+                    flow_m3_per_s: self.orifice_flows[k],
+                    effective_head_m: eval.effective_head_m,
+                    setting: self.orifice_settings[k],
+                    weir_flow: eval.weir_flow,
+                }
+            })
+            .collect();
         NativePipeState {
             time_s: self.time_s,
             nodes,
             conduits,
+            weirs,
+            orifices,
             ledger: self.ledger,
         }
+    }
+
+    /// Advances the network to `target_s` using configured node inflow hydrographs and commits.
+    pub fn run_to(&mut self, target_s: f64) -> Result<NativePipeState, DrainageError> {
+        let trial = self.trial_to(target_s, &[], &[])?;
+        Ok(trial.accept())
     }
 
     /// Runs a transactional trial step to `target_s` under per-node lateral inflows (`(node_idx, m³/s)`)
     /// and optional conduit control settings (`(conduit_idx, setting in [0, 1])`).
     ///
+    /// Configured [`NativePipeNetworkSpec::inflows`] hydrographs are automatically evaluated at
+    /// every substep midpoint and added to `lateral_inflows`.
     /// Call [`NativePipeTrial::accept`] to commit. Dropping without accepting leaves `self` unchanged.
     pub fn trial_to<'a>(
         &'a mut self,
         target_s: f64,
         lateral_inflows: &[(usize, f64)],
         conduit_commands: &[(usize, f64)],
+    ) -> Result<NativePipeTrial<'a>, DrainageError> {
+        self.trial_to_with_structures(target_s, lateral_inflows, conduit_commands, &[], &[])
+    }
+
+    /// Runs a transactional trial step with explicit conduit, weir, and orifice control settings.
+    pub fn trial_to_with_structures<'a>(
+        &'a mut self,
+        target_s: f64,
+        lateral_inflows: &[(usize, f64)],
+        conduit_commands: &[(usize, f64)],
+        weir_commands: &[(usize, f64)],
+        orifice_commands: &[(usize, f64)],
     ) -> Result<NativePipeTrial<'a>, DrainageError> {
         if !target_s.is_finite() || target_s <= self.time_s {
             return Err(DrainageError::input(format!(
@@ -181,12 +309,36 @@ impl NativePipeNetwork {
             }
             candidate.conduit_settings[idx] = setting;
         }
+        for &(idx, setting) in weir_commands {
+            if idx >= candidate.weir_settings.len()
+                || !setting.is_finite()
+                || !(0.0..=1.0).contains(&setting)
+            {
+                return Err(DrainageError::input(format!(
+                    "invalid weir command (weir={idx}, setting={setting})"
+                )));
+            }
+            candidate.weir_settings[idx] = setting;
+        }
+        for &(idx, setting) in orifice_commands {
+            if idx >= candidate.orifice_settings.len()
+                || !setting.is_finite()
+                || !(0.0..=1.0).contains(&setting)
+            {
+                return Err(DrainageError::input(format!(
+                    "invalid orifice command (orifice={idx}, setting={setting})"
+                )));
+            }
+            candidate.orifice_settings[idx] = setting;
+        }
 
-        let total_dt = target_s - self.time_s;
+        let start_s = self.time_s;
+        let total_dt = target_s - start_s;
         let substeps = (total_dt / self.spec.config.max_substep_s).ceil().max(1.0) as usize;
         let dt = total_dt / (substeps as f64);
-        for _ in 0..substeps {
-            candidate.step_substep(dt, &q_lat);
+        for step in 0..substeps {
+            let t_mid = start_s + (step as f64 + 0.5) * dt;
+            candidate.step_substep(dt, t_mid, &q_lat);
         }
         candidate.time_s = target_s;
         let final_vol = candidate.total_storage_m3();
@@ -212,6 +364,10 @@ impl NativePipeNetwork {
             node_depths_m: self.node_depths_m.clone(),
             conduit_flows_m3_per_s: self.conduit_flows.clone(),
             conduit_settings: self.conduit_settings.clone(),
+            weir_flows_m3_per_s: self.weir_flows.clone(),
+            weir_settings: self.weir_settings.clone(),
+            orifice_flows_m3_per_s: self.orifice_flows.clone(),
+            orifice_settings: self.orifice_settings.clone(),
             ledger: self.ledger,
         }
     }
@@ -239,6 +395,10 @@ impl NativePipeNetwork {
         if data.node_depths_m.len() != self.node_depths_m.len()
             || data.conduit_flows_m3_per_s.len() != self.conduit_flows.len()
             || data.conduit_settings.len() != self.conduit_settings.len()
+            || data.weir_flows_m3_per_s.len() != self.weir_flows.len()
+            || data.weir_settings.len() != self.weir_settings.len()
+            || data.orifice_flows_m3_per_s.len() != self.orifice_flows.len()
+            || data.orifice_settings.len() != self.orifice_settings.len()
             || !data.time_s.is_finite()
             || data
                 .node_depths_m
@@ -247,6 +407,16 @@ impl NativePipeNetwork {
             || data.conduit_flows_m3_per_s.iter().any(|v| !v.is_finite())
             || data
                 .conduit_settings
+                .iter()
+                .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
+            || data.weir_flows_m3_per_s.iter().any(|v| !v.is_finite())
+            || data
+                .weir_settings
+                .iter()
+                .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
+            || data.orifice_flows_m3_per_s.iter().any(|v| !v.is_finite())
+            || data
+                .orifice_settings
                 .iter()
                 .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
         {
@@ -258,12 +428,16 @@ impl NativePipeNetwork {
         self.node_depths_m = data.node_depths_m.clone();
         self.conduit_flows = data.conduit_flows_m3_per_s.clone();
         self.conduit_settings = data.conduit_settings.clone();
+        self.weir_flows = data.weir_flows_m3_per_s.clone();
+        self.weir_settings = data.weir_settings.clone();
+        self.orifice_flows = data.orifice_flows_m3_per_s.clone();
+        self.orifice_settings = data.orifice_settings.clone();
         self.ledger = data.ledger;
         self.node_flooding_rate.fill(0.0);
         Ok(())
     }
 
-    fn conduit_mid_depth(&self, k: usize, r: &ResolvedConduit) -> f64 {
+    fn conduit_mid_depth(&self, k: usize, r: &ResolvedLink) -> f64 {
         let c = &self.spec.conduits[k];
         let h_from = self.spec.nodes[r.from].invert_m + self.node_depths_m[r.from];
         let h_to = self.spec.nodes[r.to].invert_m + self.node_depths_m[r.to];
@@ -293,6 +467,53 @@ impl NativePipeNetwork {
         }
     }
 
+    fn node_effective_area(&self, idx: usize, surf_area: f64) -> Option<f64> {
+        match self.spec.nodes[idx].kind {
+            PipeNodeKind::Outfall { .. } => None,
+            PipeNodeKind::Junction {
+                max_depth_m,
+                surcharge_depth_m,
+                shaft_area_m2,
+                ponding_area_m2,
+            } => {
+                let cap = max_depth_m + surcharge_depth_m;
+                let base = if self.node_depths_m[idx] > cap && ponding_area_m2 > 0.0 {
+                    ponding_area_m2
+                } else {
+                    shaft_area_m2
+                };
+                Some((base + surf_area).max(1e-4))
+            }
+            PipeNodeKind::Storage { area_m2, .. } => Some((area_m2 + surf_area).max(1e-4)),
+        }
+    }
+
+    fn limit_structure_flow(
+        &self,
+        link: &ResolvedLink,
+        h_from: f64,
+        h_to: f64,
+        q_raw: f64,
+        dt: f64,
+        surf_area: &[f64],
+    ) -> f64 {
+        let dh = (h_from - h_to).abs();
+        let a_from = self.node_effective_area(link.from, surf_area[link.from]);
+        let a_to = self.node_effective_area(link.to, surf_area[link.to]);
+        let a_eq = match (a_from, a_to) {
+            (Some(af), Some(at)) => Some((af * at) / (af + at)),
+            (Some(af), None) => Some(af),
+            (None, Some(at)) => Some(at),
+            (None, None) => None,
+        };
+        if let Some(aeq) = a_eq {
+            let q_max = 0.9 * aeq * dh / dt;
+            q_raw.clamp(-q_max, q_max)
+        } else {
+            q_raw
+        }
+    }
+
     fn total_storage_m3(&self) -> f64 {
         let cfg = self.spec.config;
         let mut vol = 0.0_f64;
@@ -300,7 +521,7 @@ impl NativePipeNetwork {
             vol += self.node_storage_m3(i, self.node_depths_m[i]);
         }
         for (k, c) in self.spec.conduits.iter().enumerate() {
-            let y_mid = self.conduit_mid_depth(k, &self.resolved[k]);
+            let y_mid = self.conduit_mid_depth(k, &self.resolved_conduits[k]);
             let hyd = c
                 .section
                 .hydraulics(y_mid, cfg.gravity, cfg.slot_celerity_m_per_s);
@@ -309,16 +530,16 @@ impl NativePipeNetwork {
         vol
     }
 
-    fn step_substep(&mut self, dt: f64, q_lat: &[f64]) {
+    fn step_substep(&mut self, dt: f64, t_mid: f64, q_lat_explicit: &[f64]) {
         let cfg = self.spec.config;
         let g = cfg.gravity;
         let n_nodes = self.spec.nodes.len();
         let mut net_inflow = vec![0.0_f64; n_nodes];
         let mut surf_area = vec![0.0_f64; n_nodes];
 
-        // 1. Update conduit discharges via semi-implicit dynamic-wave momentum equation.
+        // 1. Update conduit & open-channel discharges via semi-implicit dynamic-wave momentum.
         for (k, c) in self.spec.conduits.iter().enumerate() {
-            let r = &self.resolved[k];
+            let r = &self.resolved_conduits[k];
             let setting = self.conduit_settings[k];
             let h_from = self.spec.nodes[r.from].invert_m + self.node_depths_m[r.from];
             let h_to = self.spec.nodes[r.to].invert_m + self.node_depths_m[r.to];
@@ -355,7 +576,41 @@ impl NativePipeNetwork {
             net_inflow[r.to] += q_next;
         }
 
-        // 2. Update node depths via continuity equation & track exact outfall/flooding volumes.
+        // 2. Evaluate hydraulic weir control links.
+        for (k, w) in self.spec.weirs.iter().enumerate() {
+            let r = &self.resolved_weirs[k];
+            let from_inv = self.spec.nodes[r.from].invert_m;
+            let h_from = from_inv + self.node_depths_m[r.from];
+            let h_to = self.spec.nodes[r.to].invert_m + self.node_depths_m[r.to];
+            let eval = evaluate_weir_flow(w, from_inv, h_from, h_to, self.weir_settings[k]);
+            let q = self.limit_structure_flow(r, h_from, h_to, eval.flow_m3_per_s, dt, &surf_area);
+            self.weir_flows[k] = q;
+            net_inflow[r.from] -= q;
+            net_inflow[r.to] += q;
+        }
+
+        // 3. Evaluate hydraulic orifice control links.
+        for (k, o) in self.spec.orifices.iter().enumerate() {
+            let r = &self.resolved_orifices[k];
+            let from_inv = self.spec.nodes[r.from].invert_m;
+            let h_from = from_inv + self.node_depths_m[r.from];
+            let h_to = self.spec.nodes[r.to].invert_m + self.node_depths_m[r.to];
+            let eval =
+                evaluate_orifice_flow(o, from_inv, h_from, h_to, self.orifice_settings[k], g);
+            let q = self.limit_structure_flow(r, h_from, h_to, eval.flow_m3_per_s, dt, &surf_area);
+            self.orifice_flows[k] = q;
+            net_inflow[r.from] -= q;
+            net_inflow[r.to] += q;
+        }
+
+        // 4. Combine explicit lateral inflows with configured hydrograph inflows at t_mid.
+        let mut q_lat = q_lat_explicit.to_vec();
+        for (idx, inflow) in self.spec.inflows.iter().enumerate() {
+            let node_idx = self.inflow_nodes[idx];
+            q_lat[node_idx] += inflow.flow_at(t_mid);
+        }
+
+        // 5. Update node depths via continuity equation & track exact outfall/flooding volumes.
         for (i, node) in self.spec.nodes.iter().enumerate() {
             self.node_flooding_rate[i] = 0.0;
             let q_total = net_inflow[i] + q_lat[i];

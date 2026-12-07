@@ -9,6 +9,10 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `hydr-drainage`: add pure-Rust `RectangularOpen` and `Trapezoidal` open-channel cross-sections, transverse broad-crested weirs with Villemonte submergence (`WeirSpec`), circular/rectangular orifices with continuous weir-to-orifice transition (`OrificeSpec`), time-varying node inflow hydrographs (`InflowSeries`, `NodeInflowSpec`), and a pure-Rust SI `.inp` network parser/runner (`parse_swmm_inp`, `NativePipeNetwork::from_inp_str`).
+
 ## [0.4.0] - 2026-12-04
 
 ### Breaking

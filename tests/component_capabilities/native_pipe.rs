@@ -44,6 +44,9 @@ fn native_pipe_drainage_declaration_matches_admission() -> Result<(), Box<dyn st
             out_offset_m: 0.0,
             initial_flow_m3_per_s: 0.0,
         }],
+        weirs: Vec::new(),
+        orifices: Vec::new(),
+        inflows: Vec::new(),
         config: NativePipeConfig::default(),
     });
     assert!(bad.is_err());
@@ -60,6 +63,9 @@ fn native_pipe_drainage_declaration_matches_admission() -> Result<(), Box<dyn st
             },
         }],
         conduits: Vec::new(),
+        weirs: Vec::new(),
+        orifices: Vec::new(),
+        inflows: Vec::new(),
         config: NativePipeConfig::default(),
     })?;
     let mut snap = net.snapshot_data();

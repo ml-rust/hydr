@@ -2,6 +2,8 @@
 
 use super::super::DrainageError;
 use super::geometry::PipeCrossSection;
+use super::structures::{NodeInflowSpec, OrificeSpec, WeirSpec};
+use std::collections::BTreeMap;
 
 /// Stable numerical contract version for `NativePipeNetwork`.
 pub const NATIVE_PIPE_CONTRACT_VERSION: &str = "hydr.native-pipe-drainage/1";
@@ -127,15 +129,21 @@ impl NativePipeConfig {
     }
 }
 
-/// Complete static specification of a native pressurized-pipe network.
+/// Complete static specification of a native pressurized-pipe and open-channel drainage network.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativePipeNetworkSpec {
     /// Vertical datum identifier (e.g. `"NAVD88"`).
     pub vertical_datum: String,
     /// Network nodes (junctions, storage units, outfalls).
     pub nodes: Vec<PipeNodeSpec>,
-    /// Closed conduits linking nodes.
+    /// Closed conduits and open channels linking nodes.
     pub conduits: Vec<PipeConduitSpec>,
+    /// Hydraulic weir control links.
+    pub weirs: Vec<WeirSpec>,
+    /// Hydraulic orifice control links.
+    pub orifices: Vec<OrificeSpec>,
+    /// Baseline and time-varying lateral inflow hydrographs assigned to nodes.
+    pub inflows: Vec<NodeInflowSpec>,
     /// Numerical solver controls.
     pub config: NativePipeConfig,
 }
@@ -151,13 +159,13 @@ pub struct NativePipeNodeState {
     pub depth_m: f64,
     /// Hydraulic head `invert_m + depth_m` (`m`).
     pub head_m: f64,
-    /// True when node head exceeds the maximum crown of connected conduits.
+    /// True when node head exceeds the maximum crown of connected closed conduits.
     pub surcharged: bool,
     /// Instantaneous surface flooding rate (`m³/s`, `>= 0`).
     pub flooding_m3_per_s: f64,
 }
 
-/// Live hydraulic state of one conduit in SI units.
+/// Live hydraulic state of one conduit or open channel in SI units.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativePipeConduitState {
     /// Conduit identifier.
@@ -168,8 +176,38 @@ pub struct NativePipeConduitState {
     pub depth_m: f64,
     /// Current control setting in `[0.0, 1.0]`.
     pub setting: f64,
-    /// True when midpoint depth exceeds conduit crown (Preissmann slot active).
+    /// True when midpoint depth exceeds closed-conduit crown (Preissmann slot active).
     pub pressurized: bool,
+}
+
+/// Live hydraulic state of one weir link in SI units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativePipeWeirState {
+    /// Weir identifier.
+    pub id: String,
+    /// Discharge (`m³/s`, positive `from_node -> to_node`).
+    pub flow_m3_per_s: f64,
+    /// Effective head above crest (`m`).
+    pub head_over_crest_m: f64,
+    /// Current control setting in `[0.0, 1.0]`.
+    pub setting: f64,
+    /// True when downstream head exceeds weir crest (Villemonte submergence active).
+    pub submerged: bool,
+}
+
+/// Live hydraulic state of one orifice link in SI units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativePipeOrificeState {
+    /// Orifice identifier.
+    pub id: String,
+    /// Discharge (`m³/s`, positive `from_node -> to_node`).
+    pub flow_m3_per_s: f64,
+    /// Effective driving head `dH` (`m`).
+    pub effective_head_m: f64,
+    /// Current gate opening setting in `[0.0, 1.0]`.
+    pub setting: f64,
+    /// True when partially submerged and operating in weir-flow transition.
+    pub weir_flow: bool,
 }
 
 /// Exact SI water-balance continuity ledger for `NativePipeNetwork`.
@@ -198,6 +236,10 @@ pub struct NativePipeState {
     pub nodes: Vec<NativePipeNodeState>,
     /// Conduit states in setup order.
     pub conduits: Vec<NativePipeConduitState>,
+    /// Weir states in setup order.
+    pub weirs: Vec<NativePipeWeirState>,
+    /// Orifice states in setup order.
+    pub orifices: Vec<NativePipeOrificeState>,
     /// Cumulative SI water-balance ledger.
     pub ledger: NativePipeLedger,
 }
@@ -219,23 +261,32 @@ pub struct NativePipeSnapshotData {
     pub conduit_flows_m3_per_s: Vec<f64>,
     /// Conduit control settings in `[0.0, 1.0]`.
     pub conduit_settings: Vec<f64>,
+    /// Weir discharges (`m³/s`).
+    pub weir_flows_m3_per_s: Vec<f64>,
+    /// Weir control settings in `[0.0, 1.0]`.
+    pub weir_settings: Vec<f64>,
+    /// Orifice discharges (`m³/s`).
+    pub orifice_flows_m3_per_s: Vec<f64>,
+    /// Orifice control settings in `[0.0, 1.0]`.
+    pub orifice_settings: Vec<f64>,
     /// Cumulative SI continuity ledger.
     pub ledger: NativePipeLedger,
 }
 
+pub(super) struct ValidatedTopology {
+    pub(super) node_index: BTreeMap<String, usize>,
+    pub(super) conduit_index: BTreeMap<String, usize>,
+    pub(super) weir_index: BTreeMap<String, usize>,
+    pub(super) orifice_index: BTreeMap<String, usize>,
+    pub(super) conduit_links: Vec<(usize, usize)>,
+    pub(super) weir_links: Vec<(usize, usize)>,
+    pub(super) orifice_links: Vec<(usize, usize)>,
+    pub(super) inflow_nodes: Vec<usize>,
+    pub(super) node_crown_m: Vec<f64>,
+}
+
 impl NativePipeNetworkSpec {
-    #[allow(clippy::type_complexity)]
-    pub(super) fn validate_topology(
-        &self,
-    ) -> Result<
-        (
-            std::collections::BTreeMap<String, usize>,
-            std::collections::BTreeMap<String, usize>,
-            Vec<(usize, usize)>,
-            Vec<f64>,
-        ),
-        DrainageError,
-    > {
+    pub(super) fn validate_topology(&self) -> Result<ValidatedTopology, DrainageError> {
         if self.vertical_datum.trim().is_empty() {
             return Err(DrainageError::input("vertical_datum must not be empty"));
         }
@@ -245,8 +296,9 @@ impl NativePipeNetworkSpec {
                 "native pipe network requires at least one node",
             ));
         }
-        let mut node_index = std::collections::BTreeMap::new();
+        let mut node_index = BTreeMap::new();
         let mut node_crown_m = Vec::with_capacity(self.nodes.len());
+        let mut has_closed_conduit = vec![false; self.nodes.len()];
         for (idx, node) in self.nodes.iter().enumerate() {
             if node.id.trim().is_empty() {
                 return Err(DrainageError::input("node id must not be empty"));
@@ -312,18 +364,20 @@ impl NativePipeNetworkSpec {
             node_crown_m.push(node.invert_m);
         }
 
-        let mut conduit_index = std::collections::BTreeMap::new();
-        let mut links = Vec::with_capacity(self.conduits.len());
+        let mut all_link_ids = std::collections::BTreeSet::new();
+        let mut conduit_index = BTreeMap::new();
+        let mut conduit_links = Vec::with_capacity(self.conduits.len());
         for (idx, c) in self.conduits.iter().enumerate() {
             if c.id.trim().is_empty() {
                 return Err(DrainageError::input("conduit id must not be empty"));
             }
-            if conduit_index.insert(c.id.clone(), idx).is_some() {
+            if !all_link_ids.insert(c.id.clone()) {
                 return Err(DrainageError::input(format!(
-                    "duplicate conduit id `{}`",
+                    "duplicate link id `{}`",
                     c.id
                 )));
             }
+            conduit_index.insert(c.id.clone(), idx);
             c.section.validate()?;
             if !c.length_m.is_finite()
                 || c.length_m <= 0.0
@@ -358,13 +412,110 @@ impl NativePipeNetworkSpec {
                     c.id, c.from_node
                 )));
             }
-            let d_full = c.section.full_depth_m();
-            node_crown_m[from] =
-                node_crown_m[from].max(self.nodes[from].invert_m + c.in_offset_m + d_full);
-            node_crown_m[to] =
-                node_crown_m[to].max(self.nodes[to].invert_m + c.out_offset_m + d_full);
-            links.push((from, to));
+            if c.section.is_closed() {
+                let d_full = c.section.full_depth_m();
+                node_crown_m[from] =
+                    node_crown_m[from].max(self.nodes[from].invert_m + c.in_offset_m + d_full);
+                node_crown_m[to] =
+                    node_crown_m[to].max(self.nodes[to].invert_m + c.out_offset_m + d_full);
+                has_closed_conduit[from] = true;
+                has_closed_conduit[to] = true;
+            }
+            conduit_links.push((from, to));
         }
-        Ok((node_index, conduit_index, links, node_crown_m))
+
+        for (i, closed) in has_closed_conduit.iter().enumerate() {
+            if !closed {
+                node_crown_m[i] = f64::INFINITY;
+            }
+        }
+
+        let mut weir_index = BTreeMap::new();
+        let mut weir_links = Vec::with_capacity(self.weirs.len());
+        for (idx, w) in self.weirs.iter().enumerate() {
+            w.validate()?;
+            if !all_link_ids.insert(w.id.clone()) {
+                return Err(DrainageError::input(format!(
+                    "duplicate link id `{}`",
+                    w.id
+                )));
+            }
+            weir_index.insert(w.id.clone(), idx);
+            let Some(&from) = node_index.get(&w.from_node) else {
+                return Err(DrainageError::input(format!(
+                    "weir `{}` references unknown from_node `{}`",
+                    w.id, w.from_node
+                )));
+            };
+            let Some(&to) = node_index.get(&w.to_node) else {
+                return Err(DrainageError::input(format!(
+                    "weir `{}` references unknown to_node `{}`",
+                    w.id, w.to_node
+                )));
+            };
+            if from == to {
+                return Err(DrainageError::input(format!(
+                    "weir `{}` cannot connect node `{}` to itself",
+                    w.id, w.from_node
+                )));
+            }
+            weir_links.push((from, to));
+        }
+
+        let mut orifice_index = BTreeMap::new();
+        let mut orifice_links = Vec::with_capacity(self.orifices.len());
+        for (idx, o) in self.orifices.iter().enumerate() {
+            o.validate()?;
+            if !all_link_ids.insert(o.id.clone()) {
+                return Err(DrainageError::input(format!(
+                    "duplicate link id `{}`",
+                    o.id
+                )));
+            }
+            orifice_index.insert(o.id.clone(), idx);
+            let Some(&from) = node_index.get(&o.from_node) else {
+                return Err(DrainageError::input(format!(
+                    "orifice `{}` references unknown from_node `{}`",
+                    o.id, o.from_node
+                )));
+            };
+            let Some(&to) = node_index.get(&o.to_node) else {
+                return Err(DrainageError::input(format!(
+                    "orifice `{}` references unknown to_node `{}`",
+                    o.id, o.to_node
+                )));
+            };
+            if from == to {
+                return Err(DrainageError::input(format!(
+                    "orifice `{}` cannot connect node `{}` to itself",
+                    o.id, o.from_node
+                )));
+            }
+            orifice_links.push((from, to));
+        }
+
+        let mut inflow_nodes = Vec::with_capacity(self.inflows.len());
+        for inflow in &self.inflows {
+            inflow.validate()?;
+            let Some(&idx) = node_index.get(&inflow.node_id) else {
+                return Err(DrainageError::input(format!(
+                    "inflow references unknown node `{}`",
+                    inflow.node_id
+                )));
+            };
+            inflow_nodes.push(idx);
+        }
+
+        Ok(ValidatedTopology {
+            node_index,
+            conduit_index,
+            weir_index,
+            orifice_index,
+            conduit_links,
+            weir_links,
+            orifice_links,
+            inflow_nodes,
+            node_crown_m,
+        })
     }
 }

@@ -70,6 +70,9 @@ fn two_conduit_network() -> NativePipeNetworkSpec {
                 initial_flow_m3_per_s: 0.0,
             },
         ],
+        weirs: Vec::new(),
+        orifices: Vec::new(),
+        inflows: Vec::new(),
         config: NativePipeConfig {
             max_substep_s: 0.25,
             ..NativePipeConfig::default()
