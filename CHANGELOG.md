@@ -9,6 +9,8 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Breaking
 
 - `numr`, `solvr`: Upgrades `numr` to `1.1` and `solvr` to `0.6.1`. Update downstream dependencies to `numr 1.1` and `solvr 0.6.1`.
