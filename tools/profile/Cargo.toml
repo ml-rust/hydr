@@ -25,10 +25,12 @@ name = "culvert-profile"
 path = "src/culvert.rs"
 
 [features]
+default = ["rayon"]
+rayon = ["hydr/rayon", "numr/rayon"]
 cuda = ["hydr/cuda", "numr/cuda"]
 
 [dependencies]
-hydr = { path = "../.." }
+hydr = { path = "../..", default-features = false }
 numr = { workspace = true }
 solvr = { workspace = true }
 

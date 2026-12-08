@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+default = ["rayon"]
+rayon = ["numr/rayon", "hydr-core/rayon", "hydr-soil/rayon"]
 cuda = ["numr/cuda", "solvr/cuda", "hydr-core/cuda", "hydr-soil/cuda"]
 wgpu = ["numr/wgpu", "solvr/wgpu", "hydr-core/wgpu", "hydr-soil/wgpu"]
 

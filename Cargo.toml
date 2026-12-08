@@ -15,15 +15,15 @@ publish = true
 numr = { version = "1.1", default-features = false }
 solvr = { version = "0.6.1", default-features = false }
 sha2 = { version = "0.11.1", default-features = false }
-hydr-channel = { path = "crates/hydr-channel", version = "=0.5.0" }
-hydr-coupling = { path = "crates/hydr-coupling", version = "=0.5.0" }
-hydr-core = { path = "crates/hydr-core", version = "=0.5.0" }
-hydr-drainage = { path = "crates/hydr-drainage", version = "=0.5.0" }
-hydr-runoff = { path = "crates/hydr-runoff", version = "=0.5.0" }
-hydr-soil = { path = "crates/hydr-soil", version = "=0.5.0" }
-hydr-solver = { path = "crates/hydr-solver", version = "=0.5.0" }
-hydr-storage = { path = "crates/hydr-storage", version = "=0.5.0" }
-hydr-structures = { path = "crates/hydr-structures", version = "=0.5.0" }
+hydr-channel = { path = "crates/hydr-channel", version = "=0.5.0", default-features = false }
+hydr-coupling = { path = "crates/hydr-coupling", version = "=0.5.0", default-features = false }
+hydr-core = { path = "crates/hydr-core", version = "=0.5.0", default-features = false }
+hydr-drainage = { path = "crates/hydr-drainage", version = "=0.5.0", default-features = false }
+hydr-runoff = { path = "crates/hydr-runoff", version = "=0.5.0", default-features = false }
+hydr-soil = { path = "crates/hydr-soil", version = "=0.5.0", default-features = false }
+hydr-solver = { path = "crates/hydr-solver", version = "=0.5.0", default-features = false }
+hydr-storage = { path = "crates/hydr-storage", version = "=0.5.0", default-features = false }
+hydr-structures = { path = "crates/hydr-structures", version = "=0.5.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -49,6 +49,8 @@ publish.workspace = true
 exclude = [".agents/", "resource/", ".github/", "crates/"]
 
 [features]
+default = ["rayon"]
+rayon = ["numr/rayon", "hydr-channel/rayon", "hydr-coupling/rayon", "hydr-core/rayon", "hydr-drainage/rayon", "hydr-runoff/rayon", "hydr-soil/rayon", "hydr-solver/rayon", "hydr-storage/rayon", "hydr-structures/rayon"]
 cuda = ["numr/cuda", "solvr/cuda", "hydr-channel/cuda", "hydr-coupling/cuda", "hydr-core/cuda", "hydr-drainage/cuda", "hydr-runoff/cuda", "hydr-soil/cuda", "hydr-solver/cuda", "hydr-storage/cuda", "hydr-structures/cuda"]
 wgpu = ["numr/wgpu", "solvr/wgpu", "hydr-channel/wgpu", "hydr-coupling/wgpu", "hydr-core/wgpu", "hydr-drainage/wgpu", "hydr-runoff/wgpu", "hydr-soil/wgpu", "hydr-solver/wgpu", "hydr-storage/wgpu", "hydr-structures/wgpu"]
 
