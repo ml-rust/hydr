@@ -50,6 +50,9 @@ jobs:
       - name: Check WGPU feature compilation
         run: cargo check --workspace --all-targets --no-default-features --features wgpu
 
+      - name: Run clippy (serde)
+        run: cargo clippy -p hydr-drainage --all-targets --no-default-features --features serde -- -D warnings
+
       - name: Build docs
         run: cargo doc --workspace --no-deps --no-default-features
         env:

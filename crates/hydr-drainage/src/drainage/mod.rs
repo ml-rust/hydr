@@ -3,6 +3,8 @@
 //! Exposes canonical SI state (`m`, `m³`, `m³/s`, `s`), transactional step rollback,
 //! complete hidden-state snapshots, and explicit surcharge-method and control-authority
 //! declarations.
+//!
+//! [`sewer`] holds steady-state gravity sewer, sanitary design code, and pumping station checks.
 
 mod capabilities;
 mod definition;
@@ -10,6 +12,7 @@ mod engine;
 mod error;
 pub mod native;
 mod protocol;
+pub mod sewer;
 mod state;
 
 pub use capabilities::swmm_drainage_capabilities;

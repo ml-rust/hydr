@@ -70,6 +70,7 @@ Requires Rust 1.95 or newer. Add `hydr` and `numr`:
 cargo add hydr numr                  # CPU F64 reference + F32 opt-in profile
 cargo add hydr --features cuda       # NVIDIA GPUs (F64 + F32, CUDA 12.8+ or 13.x)
 cargo add hydr --features wgpu       # WebGPU (F32 native on Vulkan, Metal, DX12)
+cargo add hydr --features serde      # Serialize/Deserialize for sewer network, report, and pumping types
 ```
 
 For piped urban drainage (`hydr::drainage` and `SurfaceDrainageBatch`), build the isolated pinned EPA SWMM v5.2.4 worker binary once on the host:

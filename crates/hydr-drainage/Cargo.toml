@@ -13,9 +13,11 @@ default = ["rayon"]
 rayon = ["hydr-core/rayon"]
 cuda = ["hydr-core/cuda"]
 wgpu = ["hydr-core/wgpu"]
+serde = ["dep:serde"]
 
 [dependencies]
 hydr-core = { workspace = true }
+serde = { workspace = true, optional = true }
 sha2 = { workspace = true }
 
 [lints]
