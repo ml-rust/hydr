@@ -9,6 +9,8 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-10
+
 ### Added
 
 - `sewer`: Gravity sewer and sanitary designs get steady-state checks for capacity, normal depth, backwater levels, cover, velocity, tractive shear, and backdrop manholes against EN 752, Ten States, or MSIG Vol. 3 limits, plus pumping station and rising main sizing. Use `hydr::drainage::sewer`.
