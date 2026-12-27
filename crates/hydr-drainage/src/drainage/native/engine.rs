@@ -307,6 +307,11 @@ impl NativePipeNetwork {
                     "invalid conduit command (conduit={idx}, setting={setting})"
                 )));
             }
+            // Stored flows are the throttled ones, so they follow the new setting.
+            let old = candidate.conduit_settings[idx];
+            if old > 0.0 {
+                candidate.conduit_flows[idx] *= setting / old;
+            }
             candidate.conduit_settings[idx] = setting;
         }
         for &(idx, setting) in weir_commands {
@@ -560,7 +565,9 @@ impl NativePipeNetwork {
                 let eff_h_to = h_to.max(z_to);
                 let area = hyd.area_m2.max(1e-6);
                 let rh = hyd.hydraulic_radius_m.max(1e-4);
-                let q_prev = self.conduit_flows[k];
+                // Momentum acts on the open conduit's flow, and the setting then scales it.
+                // Scaling the previous flow again would cut it once per substep.
+                let q_prev = self.conduit_flows[k] / setting;
                 let num = q_prev - g * area * (dt / c.length_m) * (eff_h_to - eff_h_from);
                 let drag =
                     g * c.manning_n * c.manning_n * q_prev.abs() * dt / (area * rh.powf(4.0 / 3.0));
@@ -632,18 +639,28 @@ impl NativePipeNetwork {
                     self.ledger.lateral_inflow_m3 += q_lat[i] * dt;
                     let cap = max_depth_m + surcharge_depth_m;
                     let d_old = self.node_depths_m[i];
-                    let area = if d_old > cap && ponding_area_m2 > 0.0 {
-                        ponding_area_m2 + surf_area[i]
+                    let shaft = (shaft_area_m2 + surf_area[i]).max(1e-4);
+                    let volume = q_total * dt;
+                    let d_new = if ponding_area_m2 > 0.0 {
+                        // The area changes at the rim, so a step across it is split there.
+                        let ponded = ponding_area_m2 + surf_area[i];
+                        let above = (d_old - cap).max(0.0) * ponded;
+                        let below = (d_old.min(cap) - cap) * shaft;
+                        let from_rim = above + below + volume;
+                        if from_rim > 0.0 {
+                            cap + from_rim / ponded
+                        } else {
+                            (cap + from_rim / shaft).max(0.0)
+                        }
                     } else {
-                        shaft_area_m2 + surf_area[i]
+                        let d = (d_old + volume / shaft).max(0.0);
+                        if d > cap {
+                            let excess_vol = (d - cap) * shaft;
+                            self.ledger.flooding_loss_m3 += excess_vol;
+                            self.node_flooding_rate[i] = excess_vol / dt;
+                        }
+                        d.min(cap)
                     };
-                    let mut d_new = (d_old + (q_total * dt) / area.max(1e-4)).max(0.0);
-                    if d_new > cap && ponding_area_m2 == 0.0 {
-                        let excess_vol = (d_new - cap) * area;
-                        self.ledger.flooding_loss_m3 += excess_vol;
-                        self.node_flooding_rate[i] = excess_vol / dt;
-                        d_new = cap;
-                    }
                     self.node_depths_m[i] = d_new;
                 }
                 PipeNodeKind::Storage { area_m2, .. } => {

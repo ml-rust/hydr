@@ -9,6 +9,18 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `parse_swmm_inp` returns an error for pumps, outlets, more than one barrel, and storage whose area varies with depth, where it left them out or read them as something else.
+
+### Fixed
+
+- `NativePipeNetwork` keeps the water balance when a junction starts or stops ponding, where it created or lost water at the rim.
+- `NativePipeNetwork` scales a partly closed conduit's flow by its setting once, where it scaled it on every substep and almost stopped the flow.
+- `parse_swmm_inp` reads `LINK_OFFSETS ELEVATION` and `*` offsets, where it took elevations as depths.
+- `parse_swmm_inp` reads dated time series that run over several days and counts them from `START_DATE` and `START_TIME`.
+- `parse_swmm_inp` applies `MIN_SURFAREA` to junctions listed before it.
+
 ## [0.5.1] - 2026-12-10
 
 ### Added

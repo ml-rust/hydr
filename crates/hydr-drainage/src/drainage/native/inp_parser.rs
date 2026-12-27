@@ -31,6 +31,7 @@ enum Section {
     Orifices,
     Inflows,
     TimeSeries,
+    Unsupported,
     Ignored,
 }
 
@@ -41,8 +42,8 @@ struct RawConduit {
     to_node: String,
     length_m: f64,
     manning_n: f64,
-    in_offset_m: f64,
-    out_offset_m: f64,
+    in_offset: Option<f64>,
+    out_offset: Option<f64>,
     initial_flow_raw: f64,
 }
 
@@ -61,7 +62,7 @@ struct RawWeir {
     from_node: String,
     to_node: String,
     kind: WeirKind,
-    crest_height_m: f64,
+    crest: Option<f64>,
     discharge_coeff: f64,
     flap_gate: bool,
     end_contractions: u32,
@@ -73,9 +74,29 @@ struct RawOrifice {
     from_node: String,
     to_node: String,
     kind: OrificeKind,
-    offset_m: f64,
+    offset: Option<f64>,
     discharge_coeff: f64,
     flap_gate: bool,
+}
+
+/// `[OPTIONS]` values. Sections come in any order, so they are applied at the end.
+#[derive(Clone, Debug)]
+struct Options {
+    flow_scale_m3_per_s: f64,
+    min_surfarea_m2: f64,
+    offsets_are_elevations: bool,
+    start_day: Option<i64>,
+    start_time_s: f64,
+    config: NativePipeConfig,
+}
+
+/// A time series entry. `day` is the calendar day of a dated entry, and the time
+/// of an entry without one counts from the start of the simulation.
+#[derive(Clone, Copy, Debug)]
+struct RawPoint {
+    day: Option<i64>,
+    time_s: f64,
+    value: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -97,9 +118,14 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
     }
 
     let mut section = Section::None;
-    let mut flow_scale_m3_per_s = 1.0_f64;
-    let mut min_surfarea_m2 = DEFAULT_MIN_SURFAREA_M2;
-    let mut config = NativePipeConfig::default();
+    let mut options = Options {
+        flow_scale_m3_per_s: 1.0,
+        min_surfarea_m2: DEFAULT_MIN_SURFAREA_M2,
+        offsets_are_elevations: false,
+        start_day: None,
+        start_time_s: 0.0,
+        config: NativePipeConfig::default(),
+    };
 
     let mut nodes: Vec<PipeNodeSpec> = Vec::new();
     let mut raw_conduits: Vec<RawConduit> = Vec::new();
@@ -107,7 +133,7 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
     let mut raw_weirs: Vec<RawWeir> = Vec::new();
     let mut raw_orifices: Vec<RawOrifice> = Vec::new();
     let mut raw_inflows: Vec<RawInflow> = Vec::new();
-    let mut raw_timeseries: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+    let mut raw_timeseries: BTreeMap<String, Vec<RawPoint>> = BTreeMap::new();
 
     for (line_idx, raw_line) in src.lines().enumerate() {
         let line_no = line_idx + 1;
@@ -128,6 +154,7 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
                 "ORIFICES" => Section::Orifices,
                 "INFLOWS" => Section::Inflows,
                 "TIMESERIES" => Section::TimeSeries,
+                "PUMPS" | "OUTLETS" => Section::Unsupported,
                 _ => Section::Ignored,
             };
             continue;
@@ -140,17 +167,17 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
 
         match section {
             Section::None | Section::Ignored => {}
+            Section::Unsupported => {
+                return Err(DrainageError::input(format!(
+                    "line {line_no}: link `{}` is in [PUMPS] or [OUTLETS], which are not supported",
+                    tokens[0]
+                )));
+            }
             Section::Options => {
-                parse_option_line(
-                    &tokens,
-                    line_no,
-                    &mut flow_scale_m3_per_s,
-                    &mut min_surfarea_m2,
-                    &mut config,
-                )?;
+                parse_option_line(&tokens, line_no, &mut options)?;
             }
             Section::Junctions => {
-                nodes.push(parse_junction_line(&tokens, line_no, min_surfarea_m2)?);
+                nodes.push(parse_junction_line(&tokens, line_no)?);
             }
             Section::Storage => {
                 nodes.push(parse_storage_line(&tokens, line_no)?);
@@ -182,6 +209,23 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
         }
     }
 
+    let Options {
+        flow_scale_m3_per_s,
+        config,
+        ..
+    } = options;
+    for node in &mut nodes {
+        if let PipeNodeKind::Junction { shaft_area_m2, .. } = &mut node.kind {
+            *shaft_area_m2 = options.min_surfarea_m2;
+        }
+    }
+    let inverts: BTreeMap<String, f64> = nodes.iter().map(|n| (n.id.clone(), n.invert_m)).collect();
+    // `*` puts a link at the node's invert, and so does an elevation below it.
+    let depth_offset = |offset: Option<f64>, node: &str| match (offset, inverts.get(node)) {
+        (Some(z), Some(invert)) if options.offsets_are_elevations => (z - invert).max(0.0),
+        (offset, _) => offset.unwrap_or(0.0),
+    };
+
     // Build conduits with resolved [XSECTIONS].
     let mut conduits = Vec::with_capacity(raw_conduits.len());
     for rc in raw_conduits {
@@ -193,14 +237,14 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
         };
         let section = build_conduit_section(&rc.id, xsec)?;
         conduits.push(PipeConduitSpec {
+            in_offset_m: depth_offset(rc.in_offset, &rc.from_node),
+            out_offset_m: depth_offset(rc.out_offset, &rc.to_node),
             id: rc.id,
             from_node: rc.from_node,
             to_node: rc.to_node,
             length_m: rc.length_m,
             section,
             manning_n: rc.manning_n,
-            in_offset_m: rc.in_offset_m,
-            out_offset_m: rc.out_offset_m,
             initial_flow_m3_per_s: rc.initial_flow_raw * flow_scale_m3_per_s,
         });
     }
@@ -227,11 +271,11 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
             }
         };
         weirs.push(WeirSpec {
+            crest_height_m: depth_offset(rw.crest, &rw.from_node),
             id: rw.id,
             from_node: rw.from_node,
             to_node: rw.to_node,
             kind: rw.kind,
-            crest_height_m: rw.crest_height_m,
             crest_length_m,
             opening_height_m,
             discharge_coeff: rw.discharge_coeff,
@@ -265,16 +309,28 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
             }
         };
         orifices.push(OrificeSpec {
+            offset_m: depth_offset(ro.offset, &ro.from_node),
             id: ro.id,
             from_node: ro.from_node,
             to_node: ro.to_node,
             kind: ro.kind,
             shape,
-            offset_m: ro.offset_m,
             discharge_coeff: ro.discharge_coeff,
             flap_gate: ro.flap_gate,
         });
     }
+
+    // Dated entries count from the start date, or from the earliest date without one.
+    let first_day = raw_timeseries
+        .values()
+        .flatten()
+        .filter_map(|p| p.day)
+        .min();
+    let start_day = options.start_day.or(first_day).unwrap_or(0);
+    let elapsed_s = |p: &RawPoint| match p.day {
+        Some(day) => (day - start_day) as f64 * 86_400.0 + p.time_s - options.start_time_s,
+        None => p.time_s,
+    };
 
     // Build node inflows with resolved [TIMESERIES] scaled to m³/s.
     let mut inflows = Vec::with_capacity(raw_inflows.len());
@@ -289,7 +345,7 @@ pub fn parse_swmm_inp(src: &str) -> Result<NativePipeNetworkSpec, DrainageError>
                 };
                 let scaled_pts = raw_pts
                     .iter()
-                    .map(|&(t, q)| (t, q * flow_scale_m3_per_s))
+                    .map(|p| (elapsed_s(p), p.value * flow_scale_m3_per_s))
                     .collect();
                 Some(InflowSeries {
                     id: name,
@@ -356,6 +412,48 @@ fn parse_time_s(token: &str, line_no: usize) -> Result<f64, DrainageError> {
     }
 }
 
+/// Reads a link offset. `*` and a missing column mean the node's invert.
+fn parse_offset(
+    token: Option<&&str>,
+    field: &str,
+    line_no: usize,
+) -> Result<Option<f64>, DrainageError> {
+    match token {
+        None | Some(&"*") => Ok(None),
+        Some(t) => parse_f64(t, field, line_no).map(Some),
+    }
+}
+
+fn is_date(token: &str) -> bool {
+    token.split(['/', '-']).filter(|p| !p.is_empty()).count() == 3
+}
+
+/// Reads `MM/DD/YYYY`, with `/` or `-` and an optional month name, as a day number.
+fn parse_date(token: &str, line_no: usize) -> Result<i64, DrainageError> {
+    const MONTHS: [&str; 12] = [
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ];
+    let parts: Vec<&str> = token.split(['/', '-']).collect();
+    let date = if let [m, d, y] = parts[..] {
+        let named = MONTHS.iter().position(|n| m.eq_ignore_ascii_case(n));
+        let month = named.map(|i| i as i64 + 1).or_else(|| m.parse().ok());
+        month.zip(d.parse::<i64>().ok()).zip(y.parse::<i64>().ok())
+    } else {
+        None
+    };
+    match date {
+        Some(((m @ 1..=12, d @ 1..=31), y @ 0..=9999)) => {
+            // Days in the proleptic Gregorian calendar, with the year starting in March.
+            let y = if m <= 2 { y - 1 } else { y };
+            let day_of_year = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+            Ok(365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + day_of_year)
+        }
+        _ => Err(DrainageError::input(format!(
+            "line {line_no}: invalid MM/DD/YYYY date `{token}`"
+        ))),
+    }
+}
+
 fn parse_bool_gate(token: Option<&&str>) -> bool {
     token.is_some_and(|t| t.eq_ignore_ascii_case("YES") || t.eq_ignore_ascii_case("TRUE"))
 }
@@ -363,9 +461,7 @@ fn parse_bool_gate(token: Option<&&str>) -> bool {
 fn parse_option_line(
     tokens: &[&str],
     line_no: usize,
-    flow_scale_m3_per_s: &mut f64,
-    min_surfarea_m2: &mut f64,
-    config: &mut NativePipeConfig,
+    options: &mut Options,
 ) -> Result<(), DrainageError> {
     if tokens.len() < 2 {
         return Ok(());
@@ -374,8 +470,8 @@ fn parse_option_line(
     let val = tokens[1].to_ascii_uppercase();
     match key.as_str() {
         "FLOW_UNITS" => match val.as_str() {
-            "CMS" => *flow_scale_m3_per_s = 1.0,
-            "LPS" => *flow_scale_m3_per_s = 1e-3,
+            "CMS" => options.flow_scale_m3_per_s = 1.0,
+            "LPS" => options.flow_scale_m3_per_s = 1e-3,
             other => {
                 return Err(DrainageError::input(format!(
                     "line {line_no}: unsupported FLOW_UNITS `{other}`; pure-Rust parser requires SI units (`CMS` or `LPS`)"
@@ -389,13 +485,16 @@ fn parse_option_line(
                 parse_f64(tokens[1], "ROUTING_STEP", line_no)?
             };
             if step_s.is_finite() && step_s > 0.0 {
-                config.max_substep_s = step_s.min(config.max_substep_s);
+                options.config.max_substep_s = step_s.min(options.config.max_substep_s);
             }
         }
+        "LINK_OFFSETS" => options.offsets_are_elevations = val == "ELEVATION",
+        "START_DATE" => options.start_day = Some(parse_date(tokens[1], line_no)?),
+        "START_TIME" => options.start_time_s = parse_time_s(tokens[1], line_no)?,
         "MIN_SURFAREA" => {
             let area = parse_f64(tokens[1], "MIN_SURFAREA", line_no)?;
             if area.is_finite() && area > 0.0 {
-                *min_surfarea_m2 = area;
+                options.min_surfarea_m2 = area;
             }
         }
         _ => {}
@@ -403,11 +502,7 @@ fn parse_option_line(
     Ok(())
 }
 
-fn parse_junction_line(
-    tokens: &[&str],
-    line_no: usize,
-    shaft_area_m2: f64,
-) -> Result<PipeNodeSpec, DrainageError> {
+fn parse_junction_line(tokens: &[&str], line_no: usize) -> Result<PipeNodeSpec, DrainageError> {
     if tokens.len() < 2 {
         return Err(DrainageError::input(format!(
             "line {line_no}: [JUNCTIONS] requires at least Name and Elevation"
@@ -442,7 +537,7 @@ fn parse_junction_line(
         kind: PipeNodeKind::Junction {
             max_depth_m,
             surcharge_depth_m,
-            shaft_area_m2,
+            shaft_area_m2: DEFAULT_MIN_SURFAREA_M2,
             ponding_area_m2,
         },
     })
@@ -467,11 +562,13 @@ fn parse_storage_line(tokens: &[&str], line_no: usize) -> Result<PipeNodeSpec, D
     let coeff_a = parse_f64(tokens[5], "storage A", line_no)?;
     let exp_b = parse_f64(tokens[6], "storage B", line_no)?;
     let const_c = parse_f64(tokens[7], "storage C", line_no)?;
-    let area_m2 = if exp_b.abs() <= 1e-12 {
-        coeff_a + const_c
-    } else {
-        const_c
-    };
+    // Area is A * depth^B + C, and storage nodes here have vertical walls.
+    if coeff_a != 0.0 && exp_b.abs() > 1e-12 {
+        return Err(DrainageError::input(format!(
+            "line {line_no}: storage `{id}` has exponent B = {exp_b}; only a constant area (B = 0) is supported"
+        )));
+    }
+    let area_m2 = coeff_a + const_c;
     Ok(PipeNodeSpec {
         id,
         invert_m,
@@ -532,16 +629,8 @@ fn parse_conduit_line(tokens: &[&str], line_no: usize) -> Result<RawConduit, Dra
         to_node: tokens[2].to_string(),
         length_m: parse_f64(tokens[3], "conduit Length", line_no)?,
         manning_n: parse_f64(tokens[4], "conduit Roughness", line_no)?,
-        in_offset_m: if tokens.len() >= 6 {
-            parse_f64(tokens[5], "conduit InOffset", line_no)?
-        } else {
-            0.0
-        },
-        out_offset_m: if tokens.len() >= 7 {
-            parse_f64(tokens[6], "conduit OutOffset", line_no)?
-        } else {
-            0.0
-        },
+        in_offset: parse_offset(tokens.get(5), "conduit InOffset", line_no)?,
+        out_offset: parse_offset(tokens.get(6), "conduit OutOffset", line_no)?,
         initial_flow_raw: if tokens.len() >= 8 {
             parse_f64(tokens[7], "conduit InitFlow", line_no)?
         } else {
@@ -577,6 +666,13 @@ fn parse_xsection_line(
     } else {
         0.0
     };
+    if let Some(tok) = tokens.get(6)
+        && parse_f64(tok, "xsection Barrels", line_no)? > 1.0
+    {
+        return Err(DrainageError::input(format!(
+            "line {line_no}: link `{link_id}` has {tok} barrels; add one conduit per barrel instead"
+        )));
+    }
     Ok((
         link_id,
         RawXSection {
@@ -632,7 +728,7 @@ fn parse_weir_line(tokens: &[&str], line_no: usize) -> Result<RawWeir, DrainageE
             )));
         }
     };
-    let crest_height_m = parse_f64(tokens[4], "weir CrestHt", line_no)?;
+    let crest = parse_offset(tokens.get(4), "weir CrestHt", line_no)?;
     let discharge_coeff = parse_f64(tokens[5], "weir Qcoeff", line_no)?;
     let flap_gate = parse_bool_gate(tokens.get(6));
     let end_contractions = if let Some(tok) = tokens.get(7) {
@@ -650,7 +746,7 @@ fn parse_weir_line(tokens: &[&str], line_no: usize) -> Result<RawWeir, DrainageE
         from_node: tokens[1].to_string(),
         to_node: tokens[2].to_string(),
         kind,
-        crest_height_m,
+        crest,
         discharge_coeff,
         flap_gate,
         end_contractions,
@@ -673,7 +769,7 @@ fn parse_orifice_line(tokens: &[&str], line_no: usize) -> Result<RawOrifice, Dra
             )));
         }
     };
-    let offset_m = parse_f64(tokens[4], "orifice Offset", line_no)?;
+    let offset = parse_offset(tokens.get(4), "orifice Offset", line_no)?;
     let discharge_coeff = parse_f64(tokens[5], "orifice Qcoeff", line_no)?;
     let flap_gate = parse_bool_gate(tokens.get(6));
     Ok(RawOrifice {
@@ -681,7 +777,7 @@ fn parse_orifice_line(tokens: &[&str], line_no: usize) -> Result<RawOrifice, Dra
         from_node: tokens[1].to_string(),
         to_node: tokens[2].to_string(),
         kind,
-        offset_m,
+        offset,
         discharge_coeff,
         flap_gate,
     })
@@ -725,7 +821,7 @@ fn parse_inflow_line(tokens: &[&str], line_no: usize) -> Result<Option<RawInflow
 fn parse_timeseries_line(
     tokens: &[&str],
     line_no: usize,
-    series_map: &mut BTreeMap<String, Vec<(f64, f64)>>,
+    series_map: &mut BTreeMap<String, Vec<RawPoint>>,
 ) -> Result<(), DrainageError> {
     if tokens.len() < 3 {
         return Err(DrainageError::input(format!(
@@ -735,16 +831,12 @@ fn parse_timeseries_line(
     let name = tokens[0].to_string();
     let entry = series_map.entry(name).or_default();
 
-    // Detect `Name Date Time Value` (4 tokens where token[1] contains `/` or `-`).
-    if tokens.len() == 4 && (tokens[1].contains('/') || tokens[1].contains('-')) {
-        let t_s = parse_time_s(tokens[2], line_no)?;
-        let val = parse_f64(tokens[3], "timeseries Value", line_no)?;
-        entry.push((t_s, val));
-        return Ok(());
-    }
-
-    // Standard `Name Time Value [Time Value ...]` pairs.
-    let pair_tokens = &tokens[1..];
+    // `Name [Date] Time Value [Time Value ...]`. A date holds for later lines too.
+    let (day, pair_tokens) = if is_date(tokens[1]) {
+        (Some(parse_date(tokens[1], line_no)?), &tokens[2..])
+    } else {
+        (entry.last().and_then(|p| p.day), &tokens[1..])
+    };
     let (pairs, remainder) = pair_tokens.as_chunks::<2>();
     if !remainder.is_empty() {
         return Err(DrainageError::input(format!(
@@ -754,7 +846,11 @@ fn parse_timeseries_line(
     for [t_tok, v_tok] in pairs {
         let t_s = parse_time_s(t_tok, line_no)?;
         let val = parse_f64(v_tok, "timeseries Value", line_no)?;
-        entry.push((t_s, val));
+        entry.push(RawPoint {
+            day,
+            time_s: t_s,
+            value: val,
+        });
     }
     Ok(())
 }
