@@ -9,14 +9,26 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- `NodeInflowSpec` has a new `baseline_pattern` field. Set it to `None` to keep a constant baseline.
+
+### Added
+
+- `InflowPattern` scales a node's baseline inflow by month, day of the week and hour of the day.
+- `parse_swmm_inp` reads dry weather flows from `[DWF]` and time patterns from `[PATTERNS]`, which it skipped.
+
 ### Changed
 
 - `parse_swmm_inp` returns an error for pumps, outlets, more than one barrel, and storage whose area varies with depth, where it left them out or read them as something else.
+- `parse_swmm_inp` returns an error for storage with a surcharge depth or seepage, which it left out.
+- `parse_swmm_inp` uses ponded areas only with `ALLOW_PONDING YES`, as SWMM does. Add that option to keep ponding.
 
 ### Fixed
 
 - `NativePipeNetwork` keeps the water balance when a junction starts or stops ponding, where it created or lost water at the rim.
 - `NativePipeNetwork` scales a partly closed conduit's flow by its setting once, where it scaled it on every substep and almost stopped the flow.
+- `NativePipeNetwork` floods a storage node that is full, where its water level rose without limit.
 - `UnconfinedAquifer` no longer creates water where the aquifer bottom is steep and a cell drains empty.
 - `RiverAquiferCoupler` shares a cell's water equally between its river links, where a later link received less.
 - `parse_swmm_inp` reads `LINK_OFFSETS ELEVATION` and `*` offsets, where it took elevations as depths.

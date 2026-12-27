@@ -663,11 +663,19 @@ impl NativePipeNetwork {
                     };
                     self.node_depths_m[i] = d_new;
                 }
-                PipeNodeKind::Storage { area_m2, .. } => {
+                PipeNodeKind::Storage {
+                    max_depth_m,
+                    area_m2,
+                } => {
                     self.ledger.lateral_inflow_m3 += q_lat[i] * dt;
-                    let area = area_m2 + surf_area[i];
-                    self.node_depths_m[i] =
-                        (self.node_depths_m[i] + (q_total * dt) / area.max(1e-4)).max(0.0);
+                    let area = (area_m2 + surf_area[i]).max(1e-4);
+                    let depth = (self.node_depths_m[i] + (q_total * dt) / area).max(0.0);
+                    if depth > max_depth_m {
+                        let excess_vol = (depth - max_depth_m) * area;
+                        self.ledger.flooding_loss_m3 += excess_vol;
+                        self.node_flooding_rate[i] = excess_vol / dt;
+                    }
+                    self.node_depths_m[i] = depth.min(max_depth_m);
                 }
             }
         }

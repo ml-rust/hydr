@@ -25,6 +25,6 @@ pub use network::{
     PipeConduitSpec, PipeNodeKind, PipeNodeSpec, PipeOutfallBoundary,
 };
 pub use structures::{
-    InflowSeries, NodeInflowSpec, OrificeHydraulics, OrificeKind, OrificeShape, OrificeSpec,
-    WeirHydraulics, WeirKind, WeirSpec, evaluate_orifice_flow, evaluate_weir_flow,
+    InflowPattern, InflowSeries, NodeInflowSpec, OrificeHydraulics, OrificeKind, OrificeShape,
+    OrificeSpec, WeirHydraulics, WeirKind, WeirSpec, evaluate_orifice_flow, evaluate_weir_flow,
 };

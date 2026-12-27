@@ -468,6 +468,75 @@ impl InflowSeries {
     }
 }
 
+/// Multipliers of a baseline inflow by month, day of the week and hour of the day.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InflowPattern {
+    /// Calendar day of simulation time zero, in days since 1970-01-01.
+    pub start_day: i64,
+    /// Time of day of simulation time zero (`s`).
+    pub start_time_s: f64,
+    /// Multipliers from January to December.
+    pub monthly: [f64; 12],
+    /// Multipliers from Sunday to Saturday.
+    pub daily: [f64; 7],
+    /// Hourly multipliers from Monday to Friday, from midnight.
+    pub weekday_hourly: [f64; 24],
+    /// Hourly multipliers on Saturday and Sunday, from midnight.
+    pub weekend_hourly: [f64; 24],
+}
+
+impl InflowPattern {
+    /// A pattern that starts at the given day and time, with every multiplier at 1.
+    pub fn uniform(start_day: i64, start_time_s: f64) -> Self {
+        Self {
+            start_day,
+            start_time_s,
+            monthly: [1.0; 12],
+            daily: [1.0; 7],
+            weekday_hourly: [1.0; 24],
+            weekend_hourly: [1.0; 24],
+        }
+    }
+
+    /// Validates that the start time and all multipliers are finite.
+    pub fn validate(&self) -> Result<(), DrainageError> {
+        let factors = self.monthly.iter().chain(&self.daily);
+        let hourly = self.weekday_hourly.iter().chain(&self.weekend_hourly);
+        if !self.start_time_s.is_finite() || factors.chain(hourly).any(|f| !f.is_finite()) {
+            return Err(DrainageError::input(
+                "inflow pattern has a non-finite start time or multiplier",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The multiplier at simulation time `time_s`.
+    pub fn factor_at(&self, time_s: f64) -> f64 {
+        let clock_s = self.start_time_s + time_s;
+        let day = self.start_day + (clock_s / 86_400.0).floor() as i64;
+        let hour = ((clock_s.rem_euclid(86_400.0) / 3600.0) as usize).min(23);
+        // 1970-01-01 was a Thursday.
+        let weekday = (day + 4).rem_euclid(7) as usize;
+        let hourly = if matches!(weekday, 0 | 6) {
+            &self.weekend_hourly
+        } else {
+            &self.weekday_hourly
+        };
+        self.monthly[month_index(day)] * self.daily[weekday] * hourly[hour]
+    }
+}
+
+/// Month of a day counted from 1970-01-01, with January as 0.
+fn month_index(day: i64) -> usize {
+    // Proleptic Gregorian calendar, in 400-year eras that start on 1 March of year 0.
+    let day_of_era = (day + 719_468).rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let months_since_march = (5 * day_of_year + 2) / 153;
+    ((months_since_march + 2) % 12) as usize
+}
+
 /// Constant baseline and/or time-varying lateral inflow attached to a network node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeInflowSpec {
@@ -475,6 +544,8 @@ pub struct NodeInflowSpec {
     pub node_id: String,
     /// Constant baseline lateral inflow (`m³/s`).
     pub baseline_m3_per_s: f64,
+    /// Optional calendar pattern that scales the baseline.
+    pub baseline_pattern: Option<InflowPattern>,
     /// Scale factor applied to `series` values.
     pub scale_factor: f64,
     /// Optional time-varying hydrograph (`m³/s`).
@@ -496,12 +567,17 @@ impl NodeInflowSpec {
         if let Some(series) = &self.series {
             series.validate()?;
         }
+        if let Some(pattern) = &self.baseline_pattern {
+            pattern.validate()?;
+        }
         Ok(())
     }
 
     /// Evaluates total lateral inflow (`m³/s`) at `time_s`.
     pub fn flow_at(&self, time_s: f64) -> f64 {
         let ts_val = self.series.as_ref().map_or(0.0, |s| s.flow_at(time_s));
-        self.baseline_m3_per_s + self.scale_factor * ts_val
+        let pattern = self.baseline_pattern.as_ref();
+        let factor = pattern.map_or(1.0, |p| p.factor_at(time_s));
+        self.baseline_m3_per_s * factor + self.scale_factor * ts_val
     }
 }

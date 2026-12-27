@@ -20,13 +20,14 @@ pub use definition::{SwmmControlAuthority, SwmmDrainageDefinition, SwmmSurcharge
 pub use engine::{SwmmDrainage, SwmmDrainageTrial};
 pub use error::DrainageError;
 pub use native::{
-    ConduitHydraulics, InflowSeries, NATIVE_PIPE_CONTRACT_VERSION, NATIVE_PIPE_SNAPSHOT_SCHEMA,
-    NativeDrainageModel, NativePipeConduitState, NativePipeConfig, NativePipeLedger,
-    NativePipeNetwork, NativePipeNetworkSpec, NativePipeNodeState, NativePipeOrificeState,
-    NativePipeSnapshotData, NativePipeState, NativePipeTrial, NativePipeWeirState, NodeInflowSpec,
-    OrificeHydraulics, OrificeKind, OrificeShape, OrificeSpec, PipeConduitSpec, PipeCrossSection,
-    PipeNodeKind, PipeNodeSpec, PipeOutfallBoundary, WeirHydraulics, WeirKind, WeirSpec,
-    evaluate_orifice_flow, evaluate_weir_flow, native_pipe_drainage_capabilities, parse_swmm_inp,
+    ConduitHydraulics, InflowPattern, InflowSeries, NATIVE_PIPE_CONTRACT_VERSION,
+    NATIVE_PIPE_SNAPSHOT_SCHEMA, NativeDrainageModel, NativePipeConduitState, NativePipeConfig,
+    NativePipeLedger, NativePipeNetwork, NativePipeNetworkSpec, NativePipeNodeState,
+    NativePipeOrificeState, NativePipeSnapshotData, NativePipeState, NativePipeTrial,
+    NativePipeWeirState, NodeInflowSpec, OrificeHydraulics, OrificeKind, OrificeShape, OrificeSpec,
+    PipeConduitSpec, PipeCrossSection, PipeNodeKind, PipeNodeSpec, PipeOutfallBoundary,
+    WeirHydraulics, WeirKind, WeirSpec, evaluate_orifice_flow, evaluate_weir_flow,
+    native_pipe_drainage_capabilities, parse_swmm_inp,
 };
 pub use state::{
     FT_TO_M, FT3_TO_M3, SWMM_DRAINAGE_CONTRACT_VERSION, SWMM_DRAINAGE_SNAPSHOT_SCHEMA,

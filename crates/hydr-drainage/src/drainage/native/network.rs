@@ -34,7 +34,7 @@ pub enum PipeNodeKind {
         /// Surface ponding area if head exceeds `max_depth_m + surcharge_depth_m` (`0.0` = lost flooding).
         ponding_area_m2: f64,
     },
-    /// Constant-area detention / storage node.
+    /// Constant-area detention / storage node. Water above the rim is lost as flooding.
     Storage {
         /// Distance from invert to rim (`m`, `> 0`).
         max_depth_m: f64,

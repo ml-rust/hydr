@@ -529,6 +529,7 @@ fn inflow_series_hydrograph_volume_and_continuity() -> TestResult {
         weirs: Vec::new(),
         orifices: Vec::new(),
         inflows: vec![NodeInflowSpec {
+            baseline_pattern: None,
             node_id: "J1".to_string(),
             baseline_m3_per_s: 0.0,
             scale_factor: 1.0,
