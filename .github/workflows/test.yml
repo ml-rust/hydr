@@ -97,6 +97,8 @@ jobs:
           tool: nextest
 
       - name: Run tests (CPU)
+        env:
+          RUST_MIN_STACK: "16777216"
         run: cargo nextest run --workspace --all-targets --no-default-features --no-fail-fast
 
       - name: Run grid example
