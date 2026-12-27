@@ -79,7 +79,7 @@ pub fn mean_errors(
             * (represented_depth(numerical_area, k) - represented_depth(reference_area, k)).abs();
         discharge_error += dx * (numerical_q - reference_q).abs();
     }
-    (length > 0.0).then(|| (depth_error / length, discharge_error / length))
+    (length > 0.0).then_some((depth_error / length, discharge_error / length))
 }
 
 fn step_average(

@@ -211,7 +211,7 @@ pub fn mean_errors(
             dx * (geometry.represented_depth(area) - geometry.represented_depth(exact_area)).abs();
         discharge_error += dx * (discharge - exact_discharge).abs();
     }
-    (length > 0.0).then(|| (depth_error / length, discharge_error / length))
+    (length > 0.0).then_some((depth_error / length, discharge_error / length))
 }
 
 /// Returns the finest-grid physical signal against unchanged uniform initial water.
