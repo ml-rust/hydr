@@ -316,7 +316,9 @@ impl RiverAquiferCoupler {
             raw_transfers.push((regime, gw_to_r, r_to_gw));
         }
 
-        // Proportional donor/capacity scaling when multiple links share an aquifer cell.
+        // Proportional donor/capacity scaling when multiple links share an aquifer cell. Every
+        // link is scaled against the storage at the start of the step, whatever its order.
+        let start_m = self.aquifer_storage_m.clone();
         let inv_area = 1.0 / self.cell_area_m2;
         let mut transfers = Vec::with_capacity(m);
         for (i, ((regime, raw_out, raw_in), link)) in
@@ -324,14 +326,14 @@ impl RiverAquiferCoupler {
         {
             let c = link.aquifer_cell;
             let out_scale = if cell_out_req[c] > 0.0 {
-                let aq_avail = self.aquifer_storage_m[c] * self.cell_area_m2;
+                let aq_avail = start_m[c] * self.cell_area_m2;
                 (aq_avail / cell_out_req[c]).min(1.0)
             } else {
                 1.0
             };
             let in_scale = if cell_in_req[c] > 0.0 {
-                let aq_cap_rem = (self.aquifer_capacity_m[c] - self.aquifer_storage_m[c]).max(0.0)
-                    * self.cell_area_m2;
+                let aq_cap_rem =
+                    (self.aquifer_capacity_m[c] - start_m[c]).max(0.0) * self.cell_area_m2;
                 (aq_cap_rem / cell_in_req[c]).min(1.0)
             } else {
                 1.0
@@ -472,6 +474,23 @@ mod tests {
         assert_eq!(out[0].river_to_groundwater_m3, 0.0);
         let s1_m3 = coupler.aquifer_storage_m()[0] * 10_000.0;
         assert!(((s0_m3 - s1_m3) - out[0].groundwater_to_river_m3).abs() < 1e-10);
+        Ok(())
+    }
+
+    #[test]
+    fn links_sharing_a_cell_share_its_water_equally() -> TestResult {
+        // Both links ask for far more than the cell holds, and both are equal.
+        let mut coupler = single_cell_coupler(10.0, 0.0, 0.20, 8.0, 0.0, 10.0)?;
+        let mut twin = coupler.links[0].clone();
+        twin.id = "twin".into();
+        coupler.links.push(twin);
+        coupler.ledgers.push(RiverAquiferLedger::default());
+        let held_m3 = coupler.aquifer_storage_m()[0] * 10_000.0;
+        let out = coupler.exchange_step(&[0.0; 2], &[0.0; 2], 86_400.0)?;
+        for transfer in &out {
+            assert!((transfer.groundwater_to_river_m3 - 0.5 * held_m3).abs() < 1e-6);
+        }
+        assert!(coupler.aquifer_storage_m()[0].abs() < 1e-12);
         Ok(())
     }
 

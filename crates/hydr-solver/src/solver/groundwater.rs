@@ -733,10 +733,14 @@ impl UnconfinedAquifer {
             let sub_dt = dt / (n_sub as f64);
             let inv_area = 1.0 / self.cell_area_m2;
             let mut delta = vec![0.0; self.cell_count];
+            let mut outflow = vec![0.0; self.cell_count];
+            let mut face_volume = vec![0.0; self.faces.len()];
 
             for _ in 0..n_sub {
                 delta.fill(0.0);
-                for face in &self.faces {
+                outflow.fill(0.0);
+                for (face, volume) in self.faces.iter().zip(&mut face_volume) {
+                    *volume = 0.0;
                     let l = face.left;
                     let r = face.right;
                     let hl = self.aquifer_bottom_m[l] + storage[l] / self.specific_yield[l];
@@ -755,8 +759,23 @@ impl UnconfinedAquifer {
                         continue;
                     }
                     let q_m3_s = face.k_geom * b_up * dh;
-                    let vol = q_m3_s * sub_dt;
-                    // Positive vol flows from left -> right.
+                    // Positive volume flows from left -> right.
+                    *volume = q_m3_s * sub_dt;
+                    outflow[if dh > 0.0 { l } else { r }] += volume.abs();
+                }
+                // The head drop of a steep aquifer bottom is not part of the stability bound, so
+                // a cell can be asked for more water than it holds. Its faces then share what is
+                // there. The clamp below would otherwise create the difference.
+                for (face, &volume) in self.faces.iter().zip(&face_volume) {
+                    let l = face.left;
+                    let r = face.right;
+                    let source = if volume > 0.0 { l } else { r };
+                    let held = storage[source] * self.cell_area_m2;
+                    let vol = if self.constant_head_m[source].is_none() && outflow[source] > held {
+                        volume * (held / outflow[source])
+                    } else {
+                        volume
+                    };
                     if self.constant_head_m[l].is_none() {
                         delta[l] -= vol * inv_area;
                     } else {
@@ -914,6 +933,49 @@ mod tests {
         // High end must have dropped and low end must have risen monotonically toward equilibrium.
         assert!(heads[0] < 7.0 && heads[5] > 2.0);
         assert!(heads.windows(2).all(|w| w[0] >= w[1] - 1e-12));
+        Ok(())
+    }
+
+    #[test]
+    fn a_thin_aquifer_on_steep_ground_conserves_water() -> TestResult {
+        // 1 m of soil on a 50% slope: each head drop is far larger than the water held.
+        let n = 6;
+        let bed: Vec<f64> = (0..n).map(|i| 100.0 - 10.0 * i as f64).collect();
+        let domain = Domain::new(
+            CartesianGrid::new(n, 1, 20.0, 20.0)?,
+            bed.clone(),
+            vec![0.04; n],
+            vec![true; n],
+            SpatialReference::new("projected".into(), "datum".into(), [0.0; 2])?,
+        )?;
+        let aq = UnconfinedAquifer::new(
+            &domain,
+            GroundwaterConfig {
+                aquifer_bottom_m: bed.iter().map(|z| z - 1.0).collect(),
+                specific_yield: vec![0.20; n],
+                hydraulic_conductivity_m_per_s: vec![2e-3; n],
+                surface_leakance_per_s: vec![0.0; n],
+                recharge_fraction: 0.0,
+                initial_head_m: Some(bed.iter().map(|z| z - 0.5).collect()),
+                constant_head_m: None,
+                allow_losing_seepage: false,
+                root_zone: None,
+                step_interval_s: 0.0,
+            },
+        )?;
+        let init_sum: f64 = aq.initial_storage_m().iter().sum();
+        let mut s = aq.initial_storage_m().to_vec();
+        for _ in 0..20 {
+            s = aq.step(&s, &[0.0; 6], &[0.0; 6], 86_400.0).next_storage_m;
+            assert!(s.iter().all(|&v| v >= 0.0));
+        }
+        let end_sum: f64 = s.iter().sum();
+        assert!(
+            (end_sum - init_sum).abs() < 1e-12,
+            "mass drift: init={init_sum}, end={end_sum}"
+        );
+        // Everything ends up at the foot of the slope.
+        assert!(s[5] > 0.9 * init_sum, "{s:?}");
         Ok(())
     }
 

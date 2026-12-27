@@ -17,6 +17,8 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `NativePipeNetwork` keeps the water balance when a junction starts or stops ponding, where it created or lost water at the rim.
 - `NativePipeNetwork` scales a partly closed conduit's flow by its setting once, where it scaled it on every substep and almost stopped the flow.
+- `UnconfinedAquifer` no longer creates water where the aquifer bottom is steep and a cell drains empty.
+- `RiverAquiferCoupler` shares a cell's water equally between its river links, where a later link received less.
 - `parse_swmm_inp` reads `LINK_OFFSETS ELEVATION` and `*` offsets, where it took elevations as depths.
 - `parse_swmm_inp` reads dated time series that run over several days and counts them from `START_DATE` and `START_TIME`.
 - `parse_swmm_inp` applies `MIN_SURFAREA` to junctions listed before it.
