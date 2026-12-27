@@ -7,33 +7,33 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [0.6.0] - 2026-12-27
 
 ### Breaking
 
-- `NodeInflowSpec` has a new `baseline_pattern` field. Set it to `None` to keep a constant baseline.
+- Node inflow specifications now require a baseline pattern field, which can be left unset to keep a constant baseline.
 
 ### Added
 
-- `InflowPattern` scales a node's baseline inflow by month, day of the week and hour of the day.
-- `parse_swmm_inp` reads dry weather flows from `[DWF]` and time patterns from `[PATTERNS]`, which it skipped.
+- Inflow patterns scale a node's baseline inflow by month, day of week, and hour of day.
+- The SWMM input parser now reads dry weather flows and time patterns instead of skipping them.
 
 ### Changed
 
-- `parse_swmm_inp` returns an error for pumps, outlets, more than one barrel, and storage whose area varies with depth, where it left them out or read them as something else.
-- `parse_swmm_inp` returns an error for storage with a surcharge depth or seepage, which it left out.
-- `parse_swmm_inp` uses ponded areas only with `ALLOW_PONDING YES`, as SWMM does. Add that option to keep ponding.
+- The SWMM input parser now returns an error for pumps, outlets, multi-barrel conduits, variable-area storage curves, storage surcharge depth, and storage seepage instead of omitting or misreading them.
+- The SWMM input parser applies ponded areas only when ponding is explicitly enabled in the input options.
+- Workspace dependencies and continuous integration actions are updated to newer compatible versions.
 
 ### Fixed
 
-- `NativePipeNetwork` keeps the water balance when a junction starts or stops ponding, where it created or lost water at the rim.
-- `NativePipeNetwork` scales a partly closed conduit's flow by its setting once, where it scaled it on every substep and almost stopped the flow.
-- `NativePipeNetwork` floods a storage node that is full, where its water level rose without limit.
-- `UnconfinedAquifer` no longer creates water where the aquifer bottom is steep and a cell drains empty.
-- `RiverAquiferCoupler` shares a cell's water equally between its river links, where a later link received less.
-- `parse_swmm_inp` reads `LINK_OFFSETS ELEVATION` and `*` offsets, where it took elevations as depths.
-- `parse_swmm_inp` reads dated time series that run over several days and counts them from `START_DATE` and `START_TIME`.
-- `parse_swmm_inp` applies `MIN_SURFAREA` to junctions listed before it.
+- The native pipe network keeps the water balance when a junction starts or stops ponding instead of creating or losing water at the rim.
+- The native pipe network applies a partly closed conduit setting once per step instead of scaling it on every substep.
+- The native pipe network floods a full storage node instead of letting its water level rise without bound.
+- The unconfined aquifer no longer creates water where the aquifer bed is steep and a cell drains empty.
+- River and aquifer coupling splits a cell's available water equally across its linked river reaches.
+- The SWMM input parser handles elevation link offsets and wildcard offsets instead of treating elevations as depths.
+- The SWMM input parser reads multi-day dated time series relative to the configured start date and time.
+- The SWMM input parser applies the minimum surface area option to junctions declared earlier in the file.
 
 ## [0.5.1] - 2026-12-10
 
