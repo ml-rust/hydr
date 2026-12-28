@@ -13,6 +13,10 @@ hydr uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Numerical runtime and solver dependencies now require numr 3.0 and solvr 0.10.
 
+### Changed
+
+- Updated direct dependencies and continuous integration actions to newer compatible releases.
+
 ## [0.6.0] - 2026-12-27
 
 ### Breaking
