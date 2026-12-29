@@ -18,6 +18,10 @@ pub(in crate::channel::flow) fn arithmetic_error(error: ArithmeticError) -> Chan
             cell: None,
             context,
         },
+        _ => ChannelError::Runtime {
+            cell: None,
+            context,
+        },
     }
 }
 
